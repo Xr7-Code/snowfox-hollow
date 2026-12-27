@@ -1,0 +1,13 @@
+/* particles, floating texts and soft light glows */
+#ifndef FX_H
+#define FX_H
+#include <SDL.h>
+
+void fx_clear(void);
+void fx_update(float dt);
+/* gravity > 0 falls, < 0 rises; positions in tiles */
+void fx_spawn(float x, float y, float vx, float vy, float gravity, float life, char ch, SDL_Color c);
+void fx_burst(float x, float y, int n, float speed, const char *chars, SDL_Color c);
+void fx_text(float x, float y, const char *s, SDL_Color c);
+void fx_draw(float ox, float oy, int tile);
+#endif

@@ -1,0 +1,3 @@
+CMD_NAME="hollow"
+DESCRIPTION="ASCII fox civilisation builder, 1-4 players split screen"
+VERSION="0.1.0"

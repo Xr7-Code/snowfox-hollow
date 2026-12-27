@@ -1,0 +1,45 @@
+# Fox Hollow
+
+A calm ASCII civilisation builder for SnowFoxOS, in the spirit of Anno and
+Unknown Horizons - with foxes, in an open world of mountains and valleys.
+
+- Explore a large generated world, claim land, build production chains
+- Three kinds of foxes: Wanderers, Settlers and Elders
+- Seasons, day and night, goals up to the Great Howl
+- 1 to 4 players building one hollow together, split screen
+- Controller, keyboard and mouse
+- Original music and sounds, generated at run time
+- Written in C with SDL2, autosaves
+
+## Install
+
+    sudo snowfox stash install snowfox-hollow
+    snowfox hollow
+
+Without SnowFoxOS (Debian): `sudo ./install.sh`
+
+## Controls
+
+| Action    | Controller   | Keyboard 1 | Keyboard 2 | Mouse (P1) |
+|-----------|--------------|------------|------------|------------|
+| Cursor    | stick/d-pad  | WASD       | arrows     | move       |
+| Build     | A            | Space      | R-Ctrl     | left       |
+| Choose    | LB / RB      | Q / E      | , / .      | wheel      |
+| Look mode | B            | C          | - (/ on US)| right      |
+| Remove    | X            | X          | R-Shift    | middle     |
+| Go home   | Y            | R          | Backspace  |            |
+| Pause     | Start        | Esc        | Esc        |            |
+
+Game speed (1x to 3x) is in the pause menu.
+
+## Production chains
+
+    forest -> Woodcutter -> wood          rocks -> Stone Digger -> stone
+    bushes -> Berry Gatherer -> food      meadow -> Mousing Lodge -> food
+    thistles -> Fluff Picker -> fluff -> Weaver -> blankets
+    herbs -> Herbalist -> remedy          food -> Berry Press -> juice
+    crystals -> Crystal Dig -> crystal + wood -> Lantern Maker -> lanterns
+
+## License
+
+GPL-3.0, see `LICENSE`. No third-party graphics, samples or fonts.

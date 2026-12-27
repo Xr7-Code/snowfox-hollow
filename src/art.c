@@ -9,17 +9,21 @@
 static Uint32 cv[N][N];
 static int cw, ch_;
 static SDL_Texture *tex[SP_COUNT];
+static SDL_Texture *road_tex[256];       /* 4 edges + 4 gated corners */
 
-enum { INK = 0x24171c, WHITE = 0xf7f5f2, SNOW = 0xe6effa, SILVER = 0xc3cbd6, GREY = 0x8d95a5,
-       SLATE = 0x5c6478, WOOD = 0xb07848, DARKWOOD = 0x73492c, TAN = 0xe3bc82, EARTH = 0x8b5e3c,
-       RED = 0xe24d59, BERRY = 0xd13b6a, PINK = 0xf38ec0, ORANGE = 0xf28d35, GOLD = 0xffd152,
-       GREEN = 0x58ab5d, DARKGREEN = 0x327347, LIME = 0xa8e072, BLUE = 0x5890e3, SKY = 0x9adbff,
-       CYAN = 0x78f0f5, PURPLE = 0x9756c7, LILAC = 0xd8b7f7, CREAM = 0xf8e7c4, MOSS = 0x6f9e4c };
+enum {
+    INK = 0x24171c, WHITE = 0xf7f5f2, SNOW = 0xe6effa, SILVER = 0xc3cbd6, GREY = 0x8d95a5,
+    SLATE = 0x5c6478, WOOD = 0xb07848, DARKWOOD = 0x73492c, TAN = 0xe3bc82, EARTH = 0x8b5e3c,
+    RED = 0xe24d59, BERRY = 0xd13b6a, PINK = 0xf38ec0, ORANGE = 0xf28d35, GOLD = 0xffd152,
+    GREEN = 0x58ab5d, DARKGREEN = 0x327347, LIME = 0xa8e072, BLUE = 0x5890e3, SKY = 0x9adbff,
+    CYAN = 0x78f0f5, PURPLE = 0x9756c7, LILAC = 0xd8b7f7, CREAM = 0xf8e7c4, MOSS = 0x6f9e4c
+};
 
 static void begin(int w, int h) { cw = w; ch_ = h; memset(cv, 0, sizeof cv); }
 static void px(int x, int y, int c)                 /* c < 0 erases */
 {
-    if (x >= 0 && y >= 0 && x < cw && y < ch_) cv[y][x] = c < 0 ? 0 : 0xff000000u | (Uint32)c;
+    if (x >= 0 && y >= 0 && x < cw && y < ch_)
+        cv[y][x] = c < 0 ? 0 : 0xff000000u | (Uint32)c;
 }
 static void box(int x, int y, int w, int h, int c)
 {
@@ -30,7 +34,8 @@ static void disc(float cx, float cy, float r, int c)
 {
     for (int y = 0; y < ch_; y++)
         for (int x = 0; x < cw; x++)
-            if ((x + 0.5f - cx) * (x + 0.5f - cx) + (y + 0.5f - cy) * (y + 0.5f - cy) <= r * r) px(x, y, c);
+            if ((x + 0.5f - cx) * (x + 0.5f - cx) + (y + 0.5f - cy) * (y + 0.5f - cy) <= r * r)
+                px(x, y, c);
 }
 static void ell(float cx, float cy, float rx, float ry, int c)
 {
@@ -64,13 +69,20 @@ static void outline(void)                  /* soft dark rim: shapes stay readabl
                                 (y && copy[y - 1][x]) || (y < ch_ - 1 && copy[y + 1][x])))
                 cv[y][x] = 0xb8000000u | INK;
 }
+static void finish_tex(SDL_Texture **out)
+{
+    SDL_Texture *t = SDL_CreateTexture(ren, SDL_PIXELFORMAT_ARGB8888, SDL_TEXTUREACCESS_STATIC, cw, ch_);
+    if (!t) return;
+    SDL_UpdateTexture(t, NULL, cv, cw * (int)sizeof(Uint32));
+    SDL_SetTextureBlendMode(t, SDL_BLENDMODE_BLEND);
+#if SDL_VERSION_ATLEAST(3, 0, 0)
+    SDL_SetTextureScaleMode(t, SDL_SCALEMODE_NEAREST);
+#endif
+    *out = t;
+}
 static void finish(int id)
 {
-    tex[id] = SDL_CreateTexture(ren, SDL_PIXELFORMAT_ARGB8888, SDL_TEXTUREACCESS_STATIC, cw, ch_);
-    if (!tex[id]) return;
-    SDL_UpdateTexture(tex[id], NULL, cv, N * 4);
-    SDL_SetTextureBlendMode(tex[id], SDL_BLENDMODE_BLEND);
-    SDL_SetTextureScaleMode(tex[id], SDL_ScaleModeNearest);
+    finish_tex(&tex[id]);
 }
 
 /* cosy fox-styled roof & cottage helpers */
@@ -104,36 +116,44 @@ static void cottage(int x, int y, int w, int wall, int roof, int accent)
 }
 
 /* Endless-Horizons-style merged road tile:
- * bit 0=N, 1=E, 2=S, 3=W, bit 4=NE, 5=SE, 6=SW, 7=NW */
+ * bits 0..3 = N, E, S, W; bits 4..7 = NE, SE, SW, NW (only active when both edges exist) */
 static void road_tile(int mask)
 {
     int n = (mask & 1) != 0, e = (mask & 2) != 0, s = (mask & 4) != 0, w = (mask & 8) != 0;
-    int ne = (mask & 16) != 0, se = (mask & 32) != 0, sw = (mask & 64) != 0, nw = (mask & 128) != 0;
+    int ne = n && e && (mask & 16);
+    int se = s && e && (mask & 32);
+    int sw = s && w && (mask & 64);
+    int nw = n && w && (mask & 128);
 
     begin(10, 10);
-    /* Base fill expands into connected neighbors so adjacent roads merge into plazas */
+
+    /* Core fill + full bleed into connected neighbors so adjacent roads form plazas */
     box(1, 1, 8, 8, TAN);
     if (n) box(1, 0, 8, 2, TAN);
     if (s) box(1, 8, 8, 2, TAN);
     if (w) box(0, 1, 2, 8, TAN);
     if (e) box(8, 1, 2, 8, TAN);
-    if (n && w && nw) box(0, 0, 2, 2, TAN);
-    if (n && e && ne) box(8, 0, 2, 2, TAN);
-    if (s && w && sw) box(0, 8, 2, 2, TAN);
-    if (s && e && se) box(8, 8, 2, 2, TAN);
+    if (nw) box(0, 0, 2, 2, TAN);
+    if (ne) box(8, 0, 2, 2, TAN);
+    if (sw) box(0, 8, 2, 2, TAN);
+    if (se) box(8, 8, 2, 2, TAN);
 
-    /* Subtle inner compaction/pebbles only on open/interior areas */
-    px(3, 3, CREAM); px(7, 6, 0xc79a63); px(5, 7, CREAM);
-    if (!n && !w) line(1, 1, 8, 1, EARTH);
-    if (!s && !w) line(1, 8, 8, 8, EARTH);
-    if (!n && !w) line(1, 1, 1, 8, EARTH);
-    if (!n && !e) line(8, 1, 8, 8, EARTH);
+    /* Earthy sub-border only on exposed outer edges */
+    if (!n) box(0, 0, 10, 1, EARTH);
+    if (!s) box(0, 9, 10, 1, EARTH);
+    if (!w) box(0, 0, 1, 10, EARTH);
+    if (!e) box(9, 0, 1, 10, EARTH);
 
-    /* Soft outer rim only where there is NO neighboring road */
-    if (!n) { for (int x = 0; x < 10; x++) if (!cv[0][x]) px(x, 0, 0x80000000u | INK); }
-    if (!s) { for (int x = 0; x < 10; x++) if (!cv[9][x]) px(x, 9, 0x80000000u | INK); }
-    if (!w) { for (int y = 0; y < 10; y++) if (!cv[y][0]) px(0, y, 0x80000000u | INK); }
-    if (!e) { for (int y = 0; y < 10; y++) if (!cv[y][9]) px(9, y, 0x80000000u | INK); }
+    /* Subtle compaction speckles inside merged areas */
+    px(3, 3, CREAM);
+    px(7, 6, 0xc79a63);
+    if (n && s && e && w) px(5, 5, CREAM);
+
+    /* Soft dark rim strictly outside the road network */
+    if (!n) for (int x = 0; x < 10; x++) if (!(cv[0][x] & 0xff000000u)) px(x, 0, 0x70000000u | INK);
+    if (!s) for (int x = 0; x < 10; x++) if (!(cv[9][x] & 0xff000000u)) px(x, 9, 0x70000000u | INK);
+    if (!w) for (int y = 0; y < 10; y++) if (!(cv[y][0] & 0xff000000u)) px(0, y, 0x70000000u | INK);
+    if (!e) for (int y = 0; y < 10; y++) if (!(cv[y][9] & 0xff000000u)) px(9, y, 0x70000000u | INK);
 }
 
 static void terrain(void)
@@ -197,10 +217,10 @@ static void terrain(void)
     begin(10, 10); px(2, 7, LIME); px(3, 6, LIME); px(4, 7, LIME); px(7, 3, GREEN); px(7, 4, GREEN); finish(SP_TUFT);
     begin(10, 10); px(4, 4, PINK); px(6, 4, PINK); px(5, 3, PINK); px(5, 5, PINK); px(5, 4, GOLD); px(5, 6, GREEN); finish(SP_FLOWER);
 
-    /* 4-bit cardinal fallback (kept for compatibility with SP_ROAD + m) */
-    for (int m = 0; m < 16; m++) {
+    for (int m = 0; m < 256; m++) {
         road_tile(m);
-        finish(SP_ROAD + m);
+        finish_tex(&road_tex[m]);
+        if (m < 16) tex[SP_ROAD + m] = road_tex[m];
     }
 }
 
@@ -345,7 +365,15 @@ void art_init(void)
 
 void art_quit(void)
 {
-    for (int i = 0; i < SP_COUNT; i++) SDL_DestroyTexture(tex[i]);
+    for (int m = 0; m < 16; m++) tex[SP_ROAD + m] = NULL;
+    for (int i = 0; i < 256; i++) {
+        if (road_tex[i]) SDL_DestroyTexture(road_tex[i]);
+        road_tex[i] = NULL;
+    }
+    for (int i = 0; i < SP_COUNT; i++) {
+        if (tex[i]) SDL_DestroyTexture(tex[i]);
+        tex[i] = NULL;
+    }
 }
 
 void art_tint(int s, int x, int y, int w, int h, SDL_Color c, int flip)
@@ -360,4 +388,17 @@ void art_tint(int s, int x, int y, int w, int h, SDL_Color c, int flip)
 void art_draw(int s, int x, int y, int w, int h)
 {
     art_tint(s, x, y, w, h, (SDL_Color){ 255, 255, 255, 255 }, 0);
+}
+
+void art_draw_road(int mask, int x, int y, int w, int h)
+{
+    SDL_Texture *t = road_tex[(unsigned char)mask];
+    if (!t) {
+        art_draw(SP_ROAD + (mask & 15), x, y, w, h);
+        return;
+    }
+    SDL_Rect dst = { x, y, w, h };
+    SDL_SetTextureColorMod(t, 255, 255, 255);
+    SDL_SetTextureAlphaMod(t, 255);
+    SDL_RenderCopy(ren, t, NULL, &dst);
 }

@@ -138,6 +138,7 @@ void input_player(int p, int n, float dt, Act *out)
     static float held[MAX_PLAYERS], wait[MAX_PLAYERS];
     const Uint8 *k = SDL_GetKeyboardState(NULL);
     bool hit[A_COUNT] = { 0 };
+    bool hold = false;
     int dx = 0, dy = 0, pads = input_pad_count(), seen = 0;
     SDL_GameController *own = NULL;
     for (int i = 0; i < MAX_PLAYERS; i++)
@@ -150,6 +151,7 @@ void input_player(int p, int n, float dt, Act *out)
         dy = (y > 12000 || BTN(DPAD_DOWN)) - (y < -12000 || BTN(DPAD_UP));
 #undef BTN
         for (int a = 0; a < A_COUNT; a++) hit[a] |= pad_hit[p][a];
+        hold |= SDL_GameControllerGetButton(own, SDL_CONTROLLER_BUTTON_A);
     }
     int layout = p - pads;
     if (pads >= n && p == 0) layout = 0;
@@ -160,11 +162,13 @@ void input_player(int p, int n, float dt, Act *out)
         if (!dx) dx = k[dir[layout][1]] - k[dir[layout][0]];
         if (!dy) dy = k[dir[layout][3]] - k[dir[layout][2]];
         for (int a = 0; a < A_COUNT; a++) hit[a] |= key_hit[layout][a];
+        hold |= k[KEYS[layout][A_PLACE]];
     }
+    if (p == 0) hold |= (SDL_GetMouseState(NULL, NULL) & SDL_BUTTON_LMASK) != 0;
     if (p == 0)
         for (int a = 0; a < A_COUNT; a++) hit[a] |= mouse_hit[a];
 
-    *out = (Act){ 0, 0, hit[A_PLACE], hit[A_CANCEL], hit[A_PREV], hit[A_NEXT], hit[A_DEMOLISH], hit[A_HOME] };
+    *out = (Act){ 0, 0, hit[A_PLACE], hit[A_CANCEL], hit[A_PREV], hit[A_NEXT], hit[A_DEMOLISH], hit[A_HOME], hold };
     if (!dx && !dy) { held[p] = wait[p] = 0; return; }
     held[p] += dt;
     wait[p] -= dt;

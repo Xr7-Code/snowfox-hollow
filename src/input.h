@@ -8,7 +8,7 @@
 /* edge-triggered menu buttons, from any keyboard or controller */
 typedef struct { bool up, down, left, right, ok, back, pause, any, quit; } Menu;
 /* what one player wants to do this frame */
-typedef struct { int dx, dy; bool place, cancel, prev, next, demolish, home; } Act;
+typedef struct { int dx, dy; bool place, cancel, prev, next, demolish, home, hold; } Act;
 typedef struct { bool moved; int x, y; } Mouse;
 
 void input_poll(Menu *m, Mouse *mouse);

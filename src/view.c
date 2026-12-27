@@ -2,13 +2,14 @@
 #include <math.h>
 #include <stdio.h>
 #include <string.h>
+#include "art.h"
 #include "fx.h"
 #include "gfx.h"
 #include "view.h"
 
 #define TS 20
 #define TOP 48
-#define BAR 46
+#define BAR 74
 
 static const SDL_Color WHITE = { 229, 233, 240, 255 }, DIM = { 130, 138, 155, 255 },
                        ORANGE = { 232, 140, 60, 255 }, ACCENT = { 155, 89, 182, 255 },
@@ -16,19 +17,15 @@ static const SDL_Color WHITE = { 229, 233, 240, 255 }, DIM = { 130, 138, 155, 25
                        GREEN = { 140, 220, 130, 255 };
 static const SDL_Color PLAYER[MAX_PLAYERS] = {
     { 232, 140, 60, 255 }, { 110, 190, 255, 255 }, { 140, 220, 130, 255 }, { 225, 120, 200, 255 } };
-static const SDL_Color GOODS[G_COUNT] = {
-    { 190, 150, 100, 255 }, { 185, 190, 200, 255 }, { 235, 110, 120, 255 }, { 240, 225, 245, 255 },
-    { 140, 170, 240, 255 }, { 140, 220, 150, 255 }, { 215, 100, 200, 255 }, { 140, 235, 255, 255 },
-    { 255, 205, 100, 255 } };
-
 static SDL_Texture *mini;
 static float night;
 
 void view_init(void)
 {
+    art_init();
     mini = SDL_CreateTexture(ren, SDL_PIXELFORMAT_ARGB8888, SDL_TEXTUREACCESS_STATIC, MW, MH);
 }
-void view_quit(void) { SDL_DestroyTexture(mini); }
+void view_quit(void) { SDL_DestroyTexture(mini); art_quit(); }
 
 static unsigned hash(int x, int y)
 {
@@ -40,12 +37,6 @@ static SDL_Color mix(SDL_Color a, SDL_Color b, float k)
     return (SDL_Color){ (Uint8)(a.r + (b.r - a.r) * k), (Uint8)(a.g + (b.g - a.g) * k),
                         (Uint8)(a.b + (b.b - a.b) * k), 255 };
 }
-static void cell(int px, int py, const char *s, SDL_Color c)   /* two chars */
-{
-    gfx_glyph(px, py, TS / 2, TS, s[0], c);
-    gfx_glyph(px + TS / 2, py, TS / 2, TS, s[1], c);
-}
-
 /* ground colour: valleys are lush, hills dry, peaks bright */
 static SDL_Color ground(const Sim *s, int x, int y)
 {
@@ -70,84 +61,61 @@ static void draw_tile(const Sim *s, int x, int y, int px, int py, float clock)
     int t = s->t[y][x], season = sim_season(s);
     unsigned h = hash(x, y);
     bool winter = season == 3;
-    SDL_Color bg = ground(s, x, y);
-    gfx_rect(px, py, TS, TS, bg);
-    SDL_Color fg = mix(bg, WHITE, 0.28f);
+    gfx_rect(px, py, TS, TS, ground(s, x, y));
+    if (s->road[y][x]) {
+        int m = 0;
+        static const int off[4][2] = { {0,-1}, {1,0}, {0,1}, {-1,0} };
+        for (int d = 0; d < 4; d++) {
+            int nx = x + off[d][0], ny = y + off[d][1];
+            if (nx >= 0 && ny >= 0 && nx < MW && ny < MH && (s->road[ny][nx] || sim_at(s, nx, ny) >= 0))
+                m |= 1 << d;
+        }
+        SDL_Color c = winter ? (SDL_Color){ 215, 225, 245, 255 } : (SDL_Color){ 255, 255, 255, 255 };
+        art_tint(SP_ROAD + m, px, py, TS, TS, c, 0);
+        return;
+    }
     switch (t) {
     case T_GRASS:
-        if (h % 5 == 0) gfx_glyph(px + (int)(h % 11), py, TS / 2, TS, winter ? '.' : "\",'."[h % 4], fg);
-        if (season == 0 && h % 61 == 0) gfx_glyph(px + 4, py, TS / 2, TS, '*', (SDL_Color){255,200,220,255});
+        if (!winter && h % 6 == 0) art_draw(SP_TUFT, px, py, TS, TS);
+        if (season == 0 && h % 47 == 1) art_draw(SP_FLOWER, px, py, TS, TS);
         break;
     case T_FOREST: {
-        static const SDL_Color leaf[] = { {95,190,110,255}, {80,165,80,255}, {215,130,55,255}, {200,225,240,255} };
-        SDL_Color c = mix(leaf[season], bg, (h % 4) * 0.12f);
-        int sway = (int)(sinf(clock * 1.3f + (float)x * 0.7f) * 1.4f);
-        cell(px + sway, py - 4, "/\\", c);
-        cell(px, py + 5, "||", mix(bg, (SDL_Color){120,85,60,255}, 0.8f));
+        int sway = (int)(sinf(clock * 1.3f + (float)x * 0.7f) * 1.2f);
+        art_draw(SP_TREE0 + season, px + sway + (int)(h % 3) - 1, py - 5, TS, TS + 4);
         break;
     }
-    case T_BERRY:
-        cell(px, py, h % 2 ? "%&" : "&%", winter ? mix(bg, WHITE, 0.3f) : (SDL_Color){100,160,80,255});
-        if (!winter) {
-            gfx_glyph(px + 2 + (int)(h % 8), py - 3, TS / 2, TS, '*', (SDL_Color){235,80,110,255});
-            gfx_glyph(px + 9 - (int)(h % 7), py + 3, TS / 2, TS, '*', (SDL_Color){210,60,140,255});
-        }
-        break;
-    case T_THISTLE:
-        cell(px, py, "\\/", mix(bg, GREEN, 0.4f));
-        if (!winter) cell(px, py - 5, h % 2 ? "* " : " *", (SDL_Color){225,190,240,255});
-        break;
-    case T_HERB:
-        cell(px, py, h % 2 ? "y\"" : "\"y", winter ? fg : (SDL_Color){150,235,160,255});
-        break;
-    case T_ROCK:
-        cell(px, py, h % 2 ? "o." : ".O", (SDL_Color){190,190,200,255});
-        break;
-    case T_MOUNTAIN:
-        cell(px, py, h % 3 ? "/\\" : "^ ", mix(bg, WHITE, 0.35f));
-        break;
-    case T_PEAK:
-        cell(px, py - 2, "/\\", (SDL_Color){255,255,255,255});
-        break;
+    case T_BERRY: art_draw(winter ? SP_BUSH : SP_BERRY, px, py, TS, TS); break;
+    case T_THISTLE: art_draw(winter ? SP_THISTLE_BARE : SP_THISTLE, px, py, TS, TS); break;
+    case T_HERB: art_draw(winter ? SP_HERB_BARE : SP_HERB, px, py, TS, TS); break;
+    case T_ROCK: art_tint(SP_ROCK, px, py, TS, TS, (SDL_Color){ 255, 255, 255, 255 }, h & 1); break;
+    case T_MOUNTAIN: art_draw(SP_MOUNTAIN, px, py - 3 - (int)(h % 3), TS, TS + 3); break;
+    case T_PEAK: art_draw(SP_PEAK, px, py - 5 - (int)(h % 3), TS, TS + 5); break;
     case T_CRYSTAL: {
         float p = 0.5f + 0.5f * sinf(clock * 2.4f + (float)(h % 7));
-        SDL_Color c = { 140, 235, 255, 255 };
-        gfx_glow(px + TS / 2, py + TS / 2, (int)(TS * (0.9f + p * 0.5f)), c, 0.2f + 0.3f * p);
-        cell(px, py, "<>", mix(c, WHITE, p * 0.6f));
+        gfx_glow(px + TS / 2, py + TS / 2, (int)(TS * (0.9f + p * 0.5f)), (SDL_Color){ 140, 235, 255, 255 },
+                 0.2f + 0.3f * p);
+        art_draw(SP_CRYSTAL, px, py, TS, TS);
         break;
     }
     }
 }
 
-static SDL_Color building_color(const Building *b)
+static int building_sprite(int kind, int tier)
 {
-    static const SDL_Color by_kind[B_COUNT] = {
-        {255,190,90,255}, {235,170,110,255}, {245,120,130,255}, {200,160,105,255}, {220,200,170,255},
-        {195,200,215,255}, {230,200,140,255}, {170,210,255,255}, {200,170,255,255}, {235,215,250,255},
-        {150,180,250,255}, {150,230,160,255}, {225,120,210,255}, {140,235,255,255}, {255,215,110,255} };
-    static const SDL_Color tier[] = { {235,170,110,255}, {140,200,255,255}, {255,215,90,255} };
-    return b->kind == B_BURROW ? tier[b->tier] : by_kind[b->kind];
-}
-
-static void building_art(Kind k, int px, int py, SDL_Color c, int tier)
-{
-    for (int r = 0; r < 2; r++)
-        for (int i = 0; i < 4; i++) {
-            char ch = DEF[k].art[r][i];
-            if (k == B_BURROW && r == 0 && tier) ch = (tier == 1 ? " /^\\" : "/**\\")[i];
-            gfx_glyph(px + i * TS / 2, py + r * TS, TS / 2, TS, ch, c);
-        }
+    if (kind == B_BURROW && tier) return SP_BURROW1 + tier - 1;
+    return SP_BUILDING + kind;
 }
 
 static void draw_building(const Building *b, int px, int py, float clock)
 {
-    SDL_Color c = building_color(b);
-    gfx_rect(px + 1, py + 3, TS * 2 - 2, TS * 2 - 4, (SDL_Color){ 18, 14, 20, 215 });
-    gfx_rect(px + 1, py + TS * 2 - 2, TS * 2 - 2, 2, c);
-    building_art(b->kind, px, py, c, b->tier);
-    bool trouble = b->status == ST_NO_INPUT || b->status == ST_NO_LAND || b->status == ST_NO_WORKERS;
-    if (b->status == ST_FULL) gfx_text(px + TS + 4, py - 12, "+", GREEN, 1);
-    if (trouble && fmodf(clock, 1.0f) < 0.6f) gfx_text(px + TS - 5, py - 14, "!", RED, 1);
+    art_draw(building_sprite(b->kind, b->tier), px, py, TS * 2, TS * 2);
+    int bob = (int)(sinf(clock * 4) * 2), icon = -1;
+    if (b->status == ST_NO_ROAD && b->kind != B_LOOKOUT && b->kind != B_HOWL) icon = SP_NOROAD;
+    else if (b->status == ST_NO_INPUT || b->status == ST_NO_LAND || b->status == ST_NO_WORKERS) icon = SP_ALERT;
+    else if (b->status == ST_WINTER) icon = SP_SLEEP;
+    if (icon >= 0) art_draw(icon, px + TS - 10, py - 16 + bob, 20, 20);
+    else if (b->status == ST_FULL && DEF[b->kind].out != G_NONE)
+        art_draw(SP_ICON + DEF[b->kind].out, px + TS - 10, py - 14 + bob, 20, 20);
 }
 
 static void draw_minimap(const Sim *s, const Cursor *cur, int n, SDL_Rect dst)
@@ -167,6 +135,7 @@ static void draw_minimap(const Sim *s, const Cursor *cur, int n, SDL_Rect dst)
                     if (t == T_ROCK) c = (SDL_Color){170,170,180,255};
                     if (t == T_CRYSTAL) c = (SDL_Color){120,240,255,255};
                     if (s->claimed[y][x]) c = mix(c, ORANGE, 0.22f);
+                    if (s->road[y][x]) c = (SDL_Color){230,195,140,255};
                 }
                 px[y][x] = 0xff000000u | ((Uint32)c.r << 16) | ((Uint32)c.g << 8) | c.b;
             }
@@ -185,7 +154,7 @@ static void draw_minimap(const Sim *s, const Cursor *cur, int n, SDL_Rect dst)
 static const char *status_text(int st)
 {
     static const char *t[] = { "working", "nothing left to work on", "waiting for goods",
-                               "storage full", "asleep for winter", "needs more foxes" };
+                               "storage full", "asleep for winter", "needs more foxes", "NEEDS A ROAD" };
     return t[st];
 }
 
@@ -196,12 +165,20 @@ static void describe(const Sim *s, const Cursor *c, char *out, int n)
                                      "Rocks", "Mountain", "Snow peak", "Crystals" };
     if (!s->seen[c->y][c->x]) { snprintf(out, (size_t)n, "Unexplored wild"); return; }
     int i = sim_at(s, c->x, c->y);
+    if (i < 0 && s->road[c->y][c->x]) {
+        snprintf(out, (size_t)n, "Road%s", s->dist[c->y][c->x] < 0 ? " - not connected to the Den or a Store" : "");
+        return;
+    }
     if (i < 0) {
         snprintf(out, (size_t)n, "%s%s", terrain[s->t[c->y][c->x]], s->claimed[c->y][c->x] ? "" : "  (not your land)");
         return;
     }
     const Building *b = &s->b[i];
-    if (b->kind == B_BURROW) {
+    if (b->kind == B_MARKET)
+        snprintf(out, (size_t)n, b->linked ? "Market: press Build to trade" : "Market: NEEDS A ROAD");
+    else if (b->kind == B_BURROW && !b->linked)
+        snprintf(out, (size_t)n, "Burrow: NEEDS A ROAD, no food arrives");
+    else if (b->kind == B_BURROW) {
         static const char *tier[] = { "Wanderers", "Settlers", "Elders" };
         static const char *want[] = {
             "wants: food | to rise: full, a Howling Rock, blankets",
@@ -215,15 +192,47 @@ static void describe(const Sim *s, const Cursor *c, char *out, int n)
         snprintf(out, (size_t)n, "%s: %s", DEF[b->kind].name, DEF[b->kind].help);
 }
 
+/* the build strip: pictures of everything you can place */
+static void draw_strip(const Sim *s, const Cursor *c, int w, int y)
+{
+    static const int order[] = {
+        B_ROAD, B_BURROW, B_WOODCUTTER, B_GATHERER, B_MOUSER, B_QUARRY, B_MARKET, B_STORE, B_LOOKOUT,
+        B_HOWL, B_FLUFF, B_WEAVER, B_HERBALIST, B_PRESS, B_CRYSTALDIG, B_LANTERN };
+    int count = (int)(sizeof order / sizeof *order), at = 0, have = 0, list[17];
+    list[have++] = -1;
+    for (int i = 0; i < count; i++)
+        if (sim_unlocked(s, (Kind)order[i])) {
+            if (order[i] == c->sel) at = have;
+            list[have++] = order[i];
+        }
+    int fit = (w - 16) / 30;
+    if (fit > have) fit = have;
+    int first = at - fit / 2;
+    if (first > have - fit) first = have - fit;
+    if (first < 0) first = 0;
+    for (int i = 0; i < fit; i++) {
+        int k = list[first + i], x = 8 + i * 30;
+        gfx_rect(x, y, 28, 28, (SDL_Color){ 40, 36, 52, 255 });
+        if (first + i == at) {
+            gfx_rect(x, y, 28, 28, (SDL_Color){ 255, 215, 90, 255 });
+            gfx_rect(x + 2, y + 2, 24, 24, (SDL_Color){ 62, 54, 76, 255 });
+        }
+        if (k < 0) gfx_text(x + 9, y + 4, "?", WHITE, 1);        /* look */
+        else if (k == B_ROAD) art_draw(SP_ROAD + 15, x + 4, y + 4, 20, 20);
+        else art_draw(SP_BUILDING + k, x + 4, y + 4, 20, 20);
+    }
+}
+
 static void draw_bar(const Sim *s, const Cursor *c, int idx, int w, int y)
 {
     char a[160], b[160];
     int room = w / CW - 2;
-    gfx_rect(0, y, w, BAR, (SDL_Color){ 8, 8, 14, 232 });
+    gfx_rect(0, y, w, BAR, (SDL_Color){ 8, 8, 14, 235 });
     gfx_rect(0, y, w, 2, PLAYER[idx]);
+    draw_strip(s, c, w, y + 5);
     SDL_Color second = DIM;
     if (c->sel < 0) {
-        snprintf(a, sizeof a, "P%d  LOOK   (LB/RB or Q/E: build)", idx + 1);
+        snprintf(a, sizeof a, "P%d  Look   (LB/RB or Q/E: build)", idx + 1);
         describe(s, c, b, sizeof b);
         second = WHITE;
     } else {
@@ -233,7 +242,8 @@ static void draw_bar(const Sim *s, const Cursor *c, int idx, int w, int y)
         if (d->wood) len += snprintf(cost + len, sizeof cost - (size_t)len, " %d wood", d->wood);
         if (d->stone) len += snprintf(cost + len, sizeof cost - (size_t)len, " %d stone", d->stone);
         if (d->shinies) snprintf(cost + len, sizeof cost - (size_t)len, " %d shinies", d->shinies);
-        snprintf(a, sizeof a, "P%d  < %s > %s", idx + 1, d->name, cost);
+        if (c->sel == B_ROAD) snprintf(cost, sizeof cost, " 1 wood = 4 tiles");
+        snprintf(a, sizeof a, "P%d  %s  %s", idx + 1, d->name, cost);
         const char *why = sim_check(s, (Kind)c->sel, c->x, c->y);
         if (why) { snprintf(b, sizeof b, "%s - %s", why, d->help); second = RED; }
         else if (d->reach) {
@@ -249,8 +259,32 @@ static void draw_bar(const Sim *s, const Cursor *c, int idx, int w, int y)
         a[room] = 0;
         b[room] = 0;
     }
-    gfx_text(10, y + 3, a, PLAYER[idx], 1);
-    gfx_text(10, y + 23, b, second, 1);
+    gfx_text(10, y + 34, a, PLAYER[idx], 1);
+    gfx_text(10, y + 53, b, second, 1);
+}
+
+static void draw_market(const Sim *s, const Cursor *c, int w, int h)
+{
+    int bw = 440, bh = 268, x = (w - bw) / 2, y = (h - BAR - bh) / 2;
+    if (y < 0) y = 0;
+    char t[64];
+    gfx_rect(x - 2, y - 2, bw + 4, bh + 4, GOLD);
+    gfx_rect(x, y, bw, bh, (SDL_Color){ 16, 13, 24, 250 });
+    art_draw(SP_BUILDING + B_MARKET, x + 8, y + 2, 40, 40);
+    gfx_text(x + 56, y + 6, "MARKET", GOLD, 1);
+    gfx_text(x + 56, y + 24, "good       price  stock  sell above", DIM, 1);
+    for (int g = 0; g < G_COUNT; g++) {
+        int ry = y + 46 + g * 20;
+        if (g == c->row) gfx_rect(x + 4, ry, bw - 8, 20, (SDL_Color){ 70, 55, 95, 255 });
+        art_draw(SP_ICON + g, x + 24, ry, 20, 20);
+        char keep[16];
+        if (s->keep[g] == KEEP_OFF) snprintf(keep, sizeof keep, "off");
+        else snprintf(keep, sizeof keep, "< %d >", s->keep[g]);
+        snprintf(t, sizeof t, "%-10s %4d  %5d   %s", GOOD_NAME[g], sim_price((Good)g), (int)s->stock[g], keep);
+        gfx_text(x + 56, ry, t, g == c->row ? WHITE : DIM, 1);
+    }
+    gfx_text(x + 10, y + bh - 36, "left/right: auto-sell   build: sell 10 now", GREEN, 1);
+    gfx_text(x + 10, y + bh - 18, "close: B / C / right click", DIM, 1);
 }
 
 static void draw_view(const Sim *s, Cursor *cur, int n, int idx, SDL_Rect v, float clock)
@@ -287,7 +321,7 @@ static void draw_view(const Sim *s, Cursor *cur, int n, int idx, SDL_Rect v, flo
         }
 
     /* what the building you are about to place would reach */
-    if (c->sel >= 0) {
+    if (c->sel >= 0 && c->sel != B_ROAD) {
         const Def *d = &DEF[c->sel];
         int r = d->claim ? d->claim : d->reach;
         for (int y = c->y + 1 - r; r && y <= c->y + 1 + r; y++)
@@ -305,12 +339,12 @@ static void draw_view(const Sim *s, Cursor *cur, int n, int idx, SDL_Rect v, flo
         int px = b->x * TS - ox, py = b->y * TS - oy;
         if (b->used && px > -60 && py > -60 && px < v.w && py < v.h) draw_building(b, px, py, clock);
     }
-    for (int i = 0; i < MAX_WALK; i++) {
+    for (int i = 0; i < MAX_WALK; i++) {                    /* carriers */
         const Walker *w = &s->w[i];
         if (!w->used) continue;
-        int px = (int)(w->x * TS) - ox, py = (int)(w->y * TS) - oy - (int)(fabsf(sinf(clock * 11 + i)) * 3);
-        gfx_text(px, py, w->tx > w->x ? "~>" : "<~", ORANGE, 1);
-        gfx_glyph(px + 5, py - 9, 8, 12, '*', GOODS[w->good]);
+        int px = (int)(w->x * TS) - ox, py = (int)(w->y * TS) - oy - (int)(fabsf(sinf(clock * 11 + i)) * 2);
+        art_tint(SP_FOX, px - 2, py, 24, 20, (SDL_Color){ 255, 255, 255, 255 }, w->next % MW < w->x);
+        art_draw(SP_ICON + w->good, px + 3, py - 12, 14, 14);
     }
 
     if (night > 0.02f) {                                    /* dusk and lit windows */
@@ -326,14 +360,16 @@ static void draw_view(const Sim *s, Cursor *cur, int n, int idx, SDL_Rect v, flo
 
     for (int i = 0; i < n; i++) {                           /* cursors */
         const Cursor *o = &cur[i];
-        int size = o->sel >= 0 ? 2 : 1, px = o->x * TS - ox, py = o->y * TS - oy;
+        int size = o->sel >= 0 && o->sel != B_ROAD ? 2 : 1, px = o->x * TS - ox, py = o->y * TS - oy;
         SDL_Color pc = PLAYER[i];
         if (i == idx && o->sel >= 0) {
             bool ok = !sim_check(s, (Kind)o->sel, o->x, o->y);
             SDL_Color g = ok ? GREEN : RED;
             g.a = 80;
-            gfx_rect(px, py, TS * 2, TS * 2, g);
-            building_art((Kind)o->sel, px, py, WHITE, 0);
+            gfx_rect(px, py, TS * size, TS * size, g);
+            SDL_Color ghost = { 255, 255, 255, 170 };
+            if (o->sel == B_ROAD) art_tint(SP_ROAD + 0, px, py, TS, TS, ghost, 0);
+            else art_tint(SP_BUILDING + o->sel, px, py, TS * 2, TS * 2, ghost, 0);
         }
         int pad = 2 + (int)(sinf(clock * 6) * 1.5f), side = TS * size;
         for (int k = 0; k < 4; k++) {
@@ -344,6 +380,7 @@ static void draw_view(const Sim *s, Cursor *cur, int n, int idx, SDL_Rect v, flo
         if (i != idx) { char tag[8]; snprintf(tag, sizeof tag, "P%d", i % 4 + 1); gfx_text(px, py - 22, tag, pc, 1); }
     }
     draw_bar(s, c, idx, v.w, v.h - BAR);
+    if (c->panel) draw_market(s, c, v.w, v.h);
     SDL_RenderSetViewport(ren, NULL);
 }
 
@@ -352,17 +389,20 @@ static void draw_hud(const Sim *s)
     static const char *season[] = { "Spring", "Summer", "Autumn", "Winter" };
     char t[96];
     gfx_rect(0, 0, SCREEN_W, TOP, (SDL_Color){ 10, 9, 16, 255 });
-    int x = 10, cap = sim_cap(s);
+    int x = 8, cap = sim_cap(s);
     for (int i = 0; i < G_COUNT; i++) {
         bool late = i >= G_REMEDY ? s->residents < 35 && s->stock[i] < 1
                   : i >= G_FLUFF && s->residents < 12 && s->stock[i] < 1;
         if (late) continue;
-        snprintf(t, sizeof t, "%s %d", GOOD_NAME[i], (int)s->stock[i]);
-        gfx_text(x, 3, t, s->stock[i] >= cap ? GOLD : GOODS[i], 1);
-        x += (int)strlen(t) * CW + 16;
+        snprintf(t, sizeof t, "%d", (int)s->stock[i]);
+        art_draw(SP_ICON + i, x, 3, 20, 20);
+        gfx_text(x + 23, 3, t, s->stock[i] >= cap ? GOLD : WHITE, 1);
+        x += 23 + (int)strlen(t) * CW + 14;
     }
-    snprintf(t, sizeof t, "shinies %d   foxes %d", (int)s->shinies, s->residents);
-    gfx_text(SCREEN_W - (int)strlen(t) * CW - 10, 3, t, GOLD, 1);
+    snprintf(t, sizeof t, "%d   foxes %d", (int)s->shinies, s->residents);
+    int tx = SCREEN_W - (int)strlen(t) * CW - 10;
+    art_draw(SP_COIN, tx - 24, 3, 20, 20);
+    gfx_text(tx, 3, t, GOLD, 1);
     snprintf(t, sizeof t, "Goal: %s", sim_goal_text(s));
     gfx_text(10, 25, t, WHITE, 1);
     int left = (int)(SEASON_LEN - fmodf(s->time, SEASON_LEN));

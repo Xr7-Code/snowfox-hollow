@@ -5,7 +5,9 @@
 #define MW 192
 #define MH 144
 #define MAX_B 600
-#define MAX_WALK 96
+#define MAX_WALK 500
+#define SIM_GOALS 14
+#define KEEP_OFF -1      /* the market does not sell this good */
 #define SEASON_LEN 100.0f
 
 typedef enum { T_GRASS, T_FOREST, T_BERRY, T_THISTLE, T_HERB, T_ROCK,
@@ -16,7 +18,8 @@ typedef enum { G_WOOD, G_STONE, G_FOOD, G_FLUFF, G_BLANKET, G_REMEDY, G_JUICE,
 
 typedef enum { B_DEN, B_BURROW, B_GATHERER, B_WOODCUTTER, B_MOUSER, B_QUARRY,
                B_STORE, B_LOOKOUT, B_HOWL, B_FLUFF, B_WEAVER, B_HERBALIST,
-               B_PRESS, B_CRYSTALDIG, B_LANTERN, B_COUNT } Kind;
+               B_PRESS, B_CRYSTALDIG, B_LANTERN,
+               B_MARKET, B_ROAD, B_COUNT } Kind;       /* new kinds go at the end */
 
 typedef struct {
     const char *name, *art[2], *help;
@@ -40,11 +43,14 @@ typedef struct {
     float timer, mood;
     float eff;               /* 0..1, for the info line */
     int status;              /* ST_*                    */
+    bool linked;             /* road to the Den or a Store */
+    int door;                /* road tile the carriers leave from, -1 none */
+    int pending;             /* goods waiting for a carrier */
 } Building;
 
-enum { ST_OK, ST_NO_LAND, ST_NO_INPUT, ST_FULL, ST_WINTER, ST_NO_WORKERS };
+enum { ST_OK, ST_NO_LAND, ST_NO_INPUT, ST_FULL, ST_WINTER, ST_NO_WORKERS, ST_NO_ROAD };
 
-typedef struct { bool used; float x, y, tx, ty; int good; } Walker;
+typedef struct { bool used; float x, y; int next, good, amount; } Walker;
 
 typedef struct {
     unsigned seed;
@@ -52,9 +58,13 @@ typedef struct {
     float height[MH][MW];
     bool claimed[MH][MW], seen[MH][MW];
     Building b[MAX_B];
+    unsigned char road[MH][MW];
+    short dist[MH][MW];      /* road steps to the next depot, -1 none */
+    int keep[G_COUNT];       /* market: keep this many, sell the rest */
     Walker w[MAX_WALK];
     float stock[G_COUNT], shinies, time;
     int residents, jobs, by_tier[3], goal;
+    int earned;              /* shinies made at the market */
     int start_x, start_y;
 } Sim;
 
@@ -69,6 +79,9 @@ bool sim_demolish(Sim *s, int x, int y);
 int sim_at(const Sim *s, int x, int y);        /* building index or -1 */
 int sim_yield_tiles(const Sim *s, Kind k, int x, int y);
 int sim_cap(const Sim *s);
+int sim_price(Good g);
+bool sim_has_market(const Sim *s);             /* built and on a road */
+int sim_sell(Sim *s, Good g, int n);           /* shinies earned */
 int sim_season(const Sim *s);                  /* 0 spring .. 3 winter */
 bool sim_unlocked(const Sim *s, Kind k);
 const char *sim_goal_text(const Sim *s);

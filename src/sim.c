@@ -22,8 +22,17 @@ const Def DEF[B_COUNT] = {
   { "Berry Press",   {" () ", "[==]"}, "food into berry juice",                       14, 10, 40, 35,  0,  5, G_JUICE,   G_FOOD,  G_NONE,  T_GRASS,    0, 0, 10 },
   { "Crystal Dig",   {"<>  ", "[_<]"}, "crystals from the mountains",                 15, 12, 60, 35,  0,  6, G_CRYSTAL, G_NONE,  G_NONE,  T_CRYSTAL,  4, 2, 10 },
   { "Lantern Maker", {" *  ", "[{}]"}, "crystal and wood into lanterns",              15, 15, 80, 35,  0,  5, G_LANTERN, G_CRYSTAL, G_WOOD, T_GRASS,   0, 0, 12 },
+  { "Market",        {"", ""}, "sells goods for shinies",                             14, 4,  0,  0,  0,  6, G_NONE,    G_NONE,  G_NONE,  T_GRASS,    0, 0, 2 },
+  { "Road",          {"", ""}, "carriers only walk on roads",                          0, 0,  0,  0,  0,  3, G_NONE,    G_NONE,  G_NONE,  T_GRASS,    0, 0, 0 },
 };
 const char *const GOOD_NAME[G_COUNT] = { "wood", "stone", "food", "fluff", "blankets", "remedy", "juice", "crystal", "lanterns" };
+
+#define ROAD_COST 0.25f
+int sim_price(Good g)
+{
+    static const int price[G_COUNT] = { 1, 2, 1, 2, 5, 8, 6, 8, 20 };
+    return price[g];
+}
 
 /* ── messages ─────────────────────────────────────────────── */
 static struct { Event e; char s[80]; } queue[8];
@@ -140,6 +149,60 @@ int sim_at(const Sim *s, int x, int y)
     return -1;
 }
 
+static bool is_depot(Kind k) { return k == B_DEN || k == B_STORE; }
+
+/* the road tiles that touch a 2x2 building */
+static int around(const Building *b, int *out)
+{
+    static const int off[8][2] = { {0,2}, {1,2}, {-1,1}, {2,1}, {-1,0}, {2,0}, {0,-1}, {1,-1} };
+    int n = 0;
+    for (int i = 0; i < 8; i++) {
+        int x = b->x + off[i][0], y = b->y + off[i][1];
+        if (x >= 0 && y >= 0 && x < MW && y < MH) out[n++] = y * MW + x;
+    }
+    return n;
+}
+
+static const int STEP[4][2] = { {0,-1}, {1,0}, {0,1}, {-1,0} };
+
+/* breadth first from every depot: how far is it along the roads? */
+static void network(Sim *s)
+{
+    static int queue[MW * MH];
+    int head = 0, tail = 0, near[8];
+    for (int y = 0; y < MH; y++)
+        for (int x = 0; x < MW; x++) s->dist[y][x] = -1;
+    for (int i = 0; i < MAX_B; i++) {
+        if (!s->b[i].used || !is_depot(s->b[i].kind)) continue;
+        int n = around(&s->b[i], near);
+        for (int k = 0; k < n; k++) {
+            int x = near[k] % MW, y = near[k] / MW;
+            if (s->road[y][x] && s->dist[y][x] < 0) { s->dist[y][x] = 0; queue[tail++] = near[k]; }
+        }
+    }
+    while (head < tail) {
+        int x = queue[head] % MW, y = queue[head] / MW;
+        head++;
+        for (int d = 0; d < 4; d++) {
+            int nx = x + STEP[d][0], ny = y + STEP[d][1];
+            if (nx < 0 || ny < 0 || nx >= MW || ny >= MH || !s->road[ny][nx] || s->dist[ny][nx] >= 0) continue;
+            s->dist[ny][nx] = (short)(s->dist[y][x] + 1);
+            queue[tail++] = ny * MW + nx;
+        }
+    }
+    for (int i = 0; i < MAX_B; i++) {
+        Building *b = &s->b[i];
+        if (!b->used) continue;
+        b->linked = is_depot(b->kind);
+        b->door = -1;
+        int n = around(b, near), best = 32000;
+        for (int k = 0; k < n; k++) {
+            int d = s->dist[near[k] / MW][near[k] % MW];
+            if (d >= 0 && d < best) { best = d; b->door = near[k]; b->linked = true; }
+        }
+    }
+}
+
 static void circle(bool map[MH][MW], int cx, int cy, int r)
 {
     for (int y = cy - r; y <= cy + r; y++)
@@ -157,6 +220,7 @@ static void reclaim(Sim *s)
         if (DEF[b->kind].claim) circle(s->claimed, b->x + 1, b->y + 1, DEF[b->kind].claim);
         circle(s->seen, b->x + 1, b->y + 1, DEF[b->kind].sight);
     }
+    network(s);
 }
 
 int sim_season(const Sim *s) { return (int)(s->time / SEASON_LEN) % 4; }
@@ -189,6 +253,14 @@ const char *sim_check(const Sim *s, Kind k, int x, int y)
 {
     const Def *d = &DEF[k];
     if (!sim_unlocked(s, k)) return "not unlocked yet";
+    if (k == B_ROAD) {
+        if (x < 0 || y < 0 || x >= MW || y >= MH) return "edge of the world";
+        if (!s->claimed[y][x]) return "outside your land";
+        if (s->t[y][x] >= T_MOUNTAIN) return "too steep";
+        if (sim_at(s, x, y) >= 0 || s->road[y][x]) return "occupied";
+        if (s->stock[G_WOOD] < ROAD_COST) return "not enough wood";
+        return NULL;
+    }
     if (x < 0 || y < 0 || x + 1 >= MW || y + 1 >= MH) return "edge of the world";
     for (int j = 0; j < 2; j++)
         for (int i = 0; i < 2; i++) {
@@ -196,6 +268,7 @@ const char *sim_check(const Sim *s, Kind k, int x, int y)
             if (!s->claimed[y + j][x + i]) return "outside your land";
             if (t == T_MOUNTAIN || t == T_PEAK || t == T_CRYSTAL) return "too steep";
             if (sim_at(s, x + i, y + j) >= 0) return "occupied";
+            if (s->road[y + j][x + i]) return "a road is in the way";
         }
     if (s->stock[G_WOOD] < d->wood) return "not enough wood";
     if (s->stock[G_STONE] < d->stone) return "not enough stone";
@@ -208,7 +281,7 @@ static Building *place(Sim *s, Kind k, int x, int y)
 {
     for (int i = 0; i < MAX_B; i++)
         if (!s->b[i].used) {
-            s->b[i] = (Building){ .used = true, .kind = k, .x = x, .y = y };
+            s->b[i] = (Building){ .used = true, .kind = k, .x = x, .y = y, .door = -1 };
             for (int j = 0; j < 2; j++)                 /* clear the ground */
                 for (int n = 0; n < 2; n++) s->t[y + j][x + n] = T_GRASS;
             if (k == B_BURROW) s->b[i].residents = 2;
@@ -218,8 +291,22 @@ static Building *place(Sim *s, Kind k, int x, int y)
     return NULL;
 }
 
+static void lay(Sim *s, int x, int y)
+{
+    s->road[y][x] = 1;
+    s->t[y][x] = T_GRASS;
+}
+
 bool sim_build(Sim *s, Kind k, int x, int y)
 {
+    if (k == B_ROAD) {
+        if (sim_check(s, k, x, y)) return false;
+        lay(s, x, y);
+        s->stock[G_WOOD] -= ROAD_COST;
+        circle(s->seen, x, y, DEF[B_ROAD].sight);
+        network(s);
+        return true;
+    }
     if (sim_check(s, k, x, y) || !place(s, k, x, y)) return false;
     s->stock[G_WOOD] -= DEF[k].wood;
     s->stock[G_STONE] -= DEF[k].stone;
@@ -230,6 +317,11 @@ bool sim_build(Sim *s, Kind k, int x, int y)
 bool sim_demolish(Sim *s, int x, int y)
 {
     int i = sim_at(s, x, y);
+    if (i < 0 && x >= 0 && y >= 0 && x < MW && y < MH && s->road[y][x]) {
+        s->road[y][x] = 0;
+        network(s);
+        return true;
+    }
     if (i < 0 || s->b[i].kind == B_DEN) return false;
     s->stock[G_WOOD] += DEF[s->b[i].kind].wood / 2;
     s->stock[G_STONE] += DEF[s->b[i].kind].stone / 2;
@@ -247,7 +339,10 @@ void sim_new(Sim *s, unsigned seed)
     s->stock[G_STONE] = 8;
     s->stock[G_FOOD] = 30;
     s->shinies = 20;
+    for (int i = 0; i < G_COUNT; i++) s->keep[i] = KEEP_OFF;
     place(s, B_DEN, s->start_x, s->start_y);
+    for (int x = -2; x <= 3; x++) lay(s, s->start_x + x, s->start_y + 2);   /* first path */
+    network(s);
     s->residents = 4;
     q_len = 0;
 }
@@ -259,34 +354,42 @@ static int count_kind(const Sim *s, Kind k)
     for (int i = 0; i < MAX_B; i++) n += s->b[i].used && s->b[i].kind == k;
     return n;
 }
-#define GOALS 12
-static const char *const GOAL[GOALS] = {
-    "Build a Woodcutter next to the forest", "Build a Berry Gatherer next to bushes",
-    "Build 3 Burrows", "Build a Mousing Lodge before winter", "Reach 16 foxes",
-    "Claim new land with a Store Hollow", "Raise your first Settler burrow", "Reach 50 foxes",
-    "Build a Crystal Dig in the mountains", "Raise your first Elder burrow", "Reach 120 foxes",
+static const char *const GOAL[SIM_GOALS] = {
+    "Build a Woodcutter by the forest and give it a road", "Connect a Berry Gatherer by road",
+    "Build 3 Burrows on a road", "Build a Mousing Lodge before winter", "Reach 16 foxes",
+    "Build a Market and sell something (look at it, press build)", "Claim new land with a Store Hollow",
+    "Raise your first Settler burrow", "Reach 50 foxes", "Build a Crystal Dig in the mountains",
+    "Raise your first Elder burrow", "Earn 500 shinies", "Reach 120 foxes",
     "The Great Howl: 200 foxes, 8 Elder burrows" };
+static int count_linked(const Sim *s, Kind k)
+{
+    int n = 0;
+    for (int i = 0; i < MAX_B; i++) n += s->b[i].used && s->b[i].kind == k && s->b[i].linked;
+    return n;
+}
 static bool goal_done(const Sim *s, int g)
 {
     switch (g) {
-    case 0: return count_kind(s, B_WOODCUTTER) > 0;
-    case 1: return count_kind(s, B_GATHERER) > 0;
-    case 2: return count_kind(s, B_BURROW) >= 3;
-    case 3: return count_kind(s, B_MOUSER) > 0;
+    case 0: return count_linked(s, B_WOODCUTTER) > 0;
+    case 1: return count_linked(s, B_GATHERER) > 0;
+    case 2: return count_linked(s, B_BURROW) >= 3;
+    case 3: return count_linked(s, B_MOUSER) > 0;
     case 4: return s->residents >= 16;
-    case 5: return count_kind(s, B_STORE) > 0;
-    case 6: return s->by_tier[1] + s->by_tier[2] > 0;
-    case 7: return s->residents >= 50;
-    case 8: return count_kind(s, B_CRYSTALDIG) > 0;
-    case 9: return s->by_tier[2] > 0;
-    case 10: return s->residents >= 120;
-    case 11: return s->residents >= 200 && s->by_tier[2] >= 8;
+    case 5: return s->earned > 0;
+    case 6: return count_kind(s, B_STORE) > 0;
+    case 7: return s->by_tier[1] + s->by_tier[2] > 0;
+    case 8: return s->residents >= 50;
+    case 9: return count_kind(s, B_CRYSTALDIG) > 0;
+    case 10: return s->by_tier[2] > 0;
+    case 11: return s->earned >= 500;
+    case 12: return s->residents >= 120;
+    case 13: return s->residents >= 200 && s->by_tier[2] >= 8;
     default: return false;
     }
 }
 const char *sim_goal_text(const Sim *s)
 {
-    return s->goal < GOALS ? GOAL[s->goal] : "Your hollow is a legend. Keep building!";
+    return s->goal < SIM_GOALS ? GOAL[s->goal] : "Your hollow is a legend. Keep building!";
 }
 
 /* ── economy ──────────────────────────────────────────────── */
@@ -306,17 +409,76 @@ static bool howl_near(const Sim *s, const Building *h)
     return false;
 }
 
-static void send_walker(Sim *s, const Building *from, Good g)
+/* a carrier takes the waiting goods along the road to the next depot */
+static void send_walker(Sim *s, Building *from)
 {
-    float best = 1e9f, tx = 0, ty = 0;
-    for (int i = 0; i < MAX_B; i++) {
-        const Building *b = &s->b[i];
-        if (!b->used || (b->kind != B_DEN && b->kind != B_STORE)) continue;
-        float d = hypotf((float)(b->x - from->x), (float)(b->y - from->y));
-        if (d < best) { best = d; tx = b->x + 0.5f; ty = b->y + 1; }
-    }
+    if (from->door < 0 || !from->pending) return;
     for (int i = 0; i < MAX_WALK; i++)
-        if (!s->w[i].used) { s->w[i] = (Walker){ true, from->x + 0.5f, from->y + 1.0f, tx, ty, g }; return; }
+        if (!s->w[i].used) {
+            s->w[i] = (Walker){ true, (float)(from->door % MW), (float)(from->door / MW),
+                                from->door, DEF[from->kind].out, from->pending };
+            from->pending = 0;
+            return;
+        }
+}
+
+static void walk(Sim *s, float dt)
+{
+    for (int i = 0; i < MAX_WALK; i++) {
+        Walker *w = &s->w[i];
+        if (!w->used) continue;
+        int x = w->next % MW, y = w->next / MW;
+        float dx = x - w->x, dy = y - w->y, d = hypotf(dx, dy), go = 3.5f * dt;
+        if (d > go) { w->x += dx / d * go; w->y += dy / d * go; continue; }
+        w->x = (float)x;
+        w->y = (float)y;
+        int here = s->dist[y][x], next = -1;
+        for (int k = 0; k < 4 && here > 0; k++) {
+            int nx = x + STEP[k][0], ny = y + STEP[k][1];
+            if (nx >= 0 && ny >= 0 && nx < MW && ny < MH && s->dist[ny][nx] == here - 1) next = ny * MW + nx;
+        }
+        if (next >= 0) { w->next = next; continue; }
+        /* arrived (or the road was torn up: the fox finds its own way) */
+        s->stock[w->good] = fminf(s->stock[w->good] + w->amount, (float)sim_cap(s));
+        w->used = false;
+    }
+}
+
+bool sim_has_market(const Sim *s)
+{
+    for (int i = 0; i < MAX_B; i++)
+        if (s->b[i].used && s->b[i].kind == B_MARKET && s->b[i].linked) return true;
+    return false;
+}
+
+int sim_sell(Sim *s, Good g, int n)
+{
+    if (!sim_has_market(s) || g < 0 || g >= G_COUNT) return 0;
+    if (n > (int)s->stock[g]) n = (int)s->stock[g];
+    if (n <= 0) return 0;
+    int money = n * sim_price(g);
+    s->stock[g] -= n;
+    s->shinies += money;
+    s->earned += money;
+    return money;
+}
+
+/* each market sells one unit of a surplus good every few seconds */
+static void trade(Sim *s, Building *b, float dt)
+{
+    b->status = b->linked ? ST_OK : ST_NO_ROAD;
+    if (!b->linked) return;
+    b->timer += dt;
+    if (b->timer < DEF[B_MARKET].period) return;
+    b->timer = 0;
+    for (int k = 0; k < G_COUNT; k++) {
+        int g = (b->pending + k) % G_COUNT;               /* take turns */
+        if (s->keep[g] != KEEP_OFF && s->stock[g] >= s->keep[g] + 1) {
+            sim_sell(s, (Good)g, 1);
+            b->pending = g + 1;
+            return;
+        }
+    }
 }
 
 /* one burrow: eat, grow, pay, move up */
@@ -324,7 +486,7 @@ static void burrow(Sim *s, Building *b, float dt)
 {
     float minutes = dt / 60.0f, n = (float)b->residents;
     bool winter = sim_season(s) == 3;
-    bool fed = take(s, G_FOOD, n * 0.6f * (winter ? 1.2f : 1.0f) * minutes);
+    bool fed = b->linked && take(s, G_FOOD, n * 0.6f * (winter ? 1.2f : 1.0f) * minutes);
     bool comfy = true, noble = true;
     if (b->tier >= 1) comfy = take(s, G_BLANKET, n * 0.12f * minutes) && howl_near(s, b);
     if (b->tier >= 2) {
@@ -361,7 +523,7 @@ static void burrow(Sim *s, Building *b, float dt)
         if (b->timer > 15) { b->timer = 0; b->residents++; }
     }
     if (b->tier && !comfy && b->residents > 4) b->eff = 0.5f; else b->eff = fed ? 1 : 0;
-    b->status = fed ? ST_OK : ST_NO_INPUT;
+    b->status = !b->linked ? ST_NO_ROAD : fed ? ST_OK : ST_NO_INPUT;
 }
 
 static void workshop(Sim *s, Building *b, float staff, float dt)
@@ -370,6 +532,9 @@ static void workshop(Sim *s, Building *b, float staff, float dt)
     int season = sim_season(s);
     b->eff = 0;
     b->status = ST_OK;
+    if (!b->linked) { b->status = ST_NO_ROAD; return; }
+    send_walker(s, b);                        /* if one was waiting */
+    if (b->pending >= 4) { b->status = ST_FULL; return; }
     if (season == 3 && (d->needs == T_BERRY || d->needs == T_THISTLE || d->needs == T_HERB)) {
         b->status = ST_WINTER;
         return;
@@ -390,8 +555,8 @@ static void workshop(Sim *s, Building *b, float staff, float dt)
         b->timer -= d->period;
         if (d->in != G_NONE) take(s, d->in, 1);
         if (d->in2 != G_NONE) take(s, d->in2, 1);
-        s->stock[d->out] += 1;
-        send_walker(s, b, d->out);
+        b->pending++;
+        send_walker(s, b);
     }
 }
 
@@ -419,6 +584,7 @@ void sim_step(Sim *s, float dt)
         Building *b = &s->b[i];
         if (!b->used) continue;
         if (b->kind == B_BURROW) burrow(s, b, dt);
+        else if (b->kind == B_MARKET) trade(s, b, dt);
         else if (DEF[b->kind].out != G_NONE) {
             s->shinies = fmaxf(0, s->shinies - dt / 60.0f);   /* upkeep */
             workshop(s, b, staff, dt);
@@ -428,18 +594,12 @@ void sim_step(Sim *s, float dt)
     if (s->stock[G_FOOD] < 10) s->stock[G_FOOD] += dt / 6;
     if (s->stock[G_WOOD] < 8) s->stock[G_WOOD] += dt / 10;
 
-    for (int i = 0; i < MAX_WALK; i++) {
-        Walker *w = &s->w[i];
-        if (!w->used) continue;
-        float dx = w->tx - w->x, dy = w->ty - w->y, d = hypotf(dx, dy);
-        if (d < 0.2f) w->used = false;
-        else { w->x += dx / d * 3.5f * dt; w->y += dy / d * 3.5f * dt; }
-    }
+    walk(s, dt);
     static const int unlock[] = { 12, 35 };
     for (int i = 0; i < 2; i++)
         if (before < unlock[i] && s->residents >= unlock[i] && before > 4)
             tell(EV_UNLOCK, "New buildings unlocked!");
-    while (s->goal < GOALS && goal_done(s, s->goal)) {
+    while (s->goal < SIM_GOALS && goal_done(s, s->goal)) {
         s->goal++;
         s->shinies += 15;
         s->stock[G_WOOD] += 8;
@@ -454,13 +614,18 @@ bool sim_save(const Sim *s, const char *path)
     snprintf(tmp, sizeof tmp, "%s.tmp", path);
     FILE *f = fopen(tmp, "w");
     if (!f) return false;
-    fprintf(f, "HOLLOW1 %u %f %f %d\n", s->seed, s->shinies, s->time, s->goal);
+    fprintf(f, "HOLLOW2 %u %f %f %d %d\n", s->seed, s->shinies, s->time, s->goal, s->earned);
+    for (int i = 0; i < G_COUNT; i++) fprintf(f, "%d ", s->keep[i]);
+    fputc('\n', f);
     for (int i = 0; i < G_COUNT; i++) fprintf(f, "%f ", s->stock[i]);
     fputc('\n', f);
     for (int i = 0; i < MAX_B; i++) {
         const Building *b = &s->b[i];
         if (b->used) fprintf(f, "%d %d %d %d %d\n", b->kind, b->x, b->y, b->tier, b->residents);
     }
+    for (int y = 0; y < MH; y++)                       /* roads as kind -1 */
+        for (int x = 0; x < MW; x++)
+            if (s->road[y][x]) fprintf(f, "-1 %d %d 0 0\n", x, y);
     bool ok = !ferror(f);
     ok = fclose(f) == 0 && ok;
     return ok && rename(tmp, path) == 0;
@@ -472,15 +637,24 @@ bool sim_load(Sim *s, const char *path)
     if (!f) return false;
     unsigned seed;
     float shin, time;
-    int goal;
-    if (fscanf(f, "HOLLOW1 %u %f %f %d", &seed, &shin, &time, &goal) != 4) { fclose(f); return false; }
+    int goal, earned = 0, version, keep[G_COUNT];
+    if (fscanf(f, "HOLLOW%d %u %f %f %d", &version, &seed, &shin, &time, &goal) != 5 ||
+        version < 1 || version > 2) { fclose(f); return false; }
+    for (int i = 0; i < G_COUNT; i++) keep[i] = KEEP_OFF;
+    if (version == 2) {
+        if (fscanf(f, "%d", &earned) != 1) { fclose(f); return false; }
+        for (int i = 0; i < G_COUNT; i++)
+            if (fscanf(f, "%d", &keep[i]) != 1) { fclose(f); return false; }
+    }
     sim_new(s, seed);
     memset(s->b, 0, sizeof s->b);
+    memset(s->road, 0, sizeof s->road);
     for (int i = 0; i < G_COUNT; i++)
         if (fscanf(f, "%f", &s->stock[i]) != 1) { fclose(f); return false; }
     int k, x, y, tier, res;
     while (fscanf(f, "%d %d %d %d %d", &k, &x, &y, &tier, &res) == 5) {
-        if (k < 0 || k >= B_COUNT || x < 0 || y < 0 || x >= MW - 1 || y >= MH - 1 || tier < 0 || tier > 2) continue;
+        if (k == -1 && x >= 0 && y >= 0 && x < MW && y < MH) { lay(s, x, y); circle(s->seen, x, y, 3); continue; }
+        if (k < 0 || k >= B_ROAD || x < 0 || y < 0 || x >= MW - 1 || y >= MH - 1 || tier < 0 || tier > 2) continue;
         Building *b = place(s, (Kind)k, x, y);
         if (b) { b->tier = tier; b->residents = res < 0 ? 0 : res > 10 ? 10 : res; }
     }
@@ -488,6 +662,9 @@ bool sim_load(Sim *s, const char *path)
     s->shinies = shin;
     s->time = time;
     s->goal = goal < 0 ? 0 : goal;
+    s->earned = earned;
+    for (int i = 0; i < G_COUNT; i++) s->keep[i] = keep[i];
+    network(s);
     s->residents = 4;
     for (int i = 0; i < MAX_B; i++)
         if (s->b[i].used && s->b[i].kind == B_BURROW) s->residents += s->b[i].residents;

@@ -156,12 +156,19 @@ static void enter_world(void)
     autosave_t = 0;
     for (int i = 0; i < MAX_PLAYERS; i++) {
         cur[i] = (Cursor){ .x = sim.start_x - 3 + i * 3, .y = sim.start_y + 3, .sel = -1 };
+        cur[i].px = cur[i].x;
+        cur[i].py = cur[i].y;
         cur[i].camx = (float)cur[i].x;
         cur[i].camy = (float)cur[i].y;
     }
     fx_clear();
     world_store();
 }
+
+static const int BUILD_ORDER[] = {
+    B_ROAD, B_BURROW, B_WOODCUTTER, B_GATHERER, B_MOUSER, B_QUARRY, B_MARKET, B_STORE, B_LOOKOUT,
+    B_HOWL, B_FLUFF, B_WEAVER, B_HERBALIST, B_PRESS, B_CRYSTALDIG, B_LANTERN };
+#define BUILD_COUNT ((int)(sizeof BUILD_ORDER / sizeof BUILD_ORDER[0]))
 
 static void note(Cursor *c, const char *msg)
 {
@@ -171,13 +178,13 @@ static void note(Cursor *c, const char *msg)
 
 static void cycle(Cursor *c, int dir)
 {
-    for (int i = 0; i <= B_COUNT; i++) {
-        c->sel += dir;
-        if (c->sel >= B_COUNT) c->sel = -1;
-        if (c->sel < -1) c->sel = B_COUNT - 1;
-        if (c->sel == B_DEN) continue;
-        if (c->sel < 0 || sim_unlocked(&sim, (Kind)c->sel)) break;
-    }
+    int at = 0;                              /* 0 = look mode */
+    for (int i = 0; i < BUILD_COUNT; i++)
+        if (c->sel == BUILD_ORDER[i]) at = i + 1;
+    do
+        at = (at + dir + BUILD_COUNT + 1) % (BUILD_COUNT + 1);
+    while (at && !sim_unlocked(&sim, (Kind)BUILD_ORDER[at - 1]));
+    c->sel = at ? BUILD_ORDER[at - 1] : -1;
     c->note_t = 0;
     audio_sfx(SFX_MOVE, 0);
 }
@@ -187,13 +194,53 @@ static void sparkle(int x, int y, SDL_Color c, const char *chars, int n)
     fx_burst(x + 1.0f, y + 1.0f, n, 7, chars, c);
 }
 
+static const char *shiny_text(int money)
+{
+    static char t[24];
+    snprintf(t, sizeof t, "+%d shinies", money);
+    return t;
+}
+
+/* a road tile, quietly: used when painting with the button held */
+static void pave(int x, int y)
+{
+    if (sim_build(&sim, B_ROAD, x, y)) {
+        audio_sfx(SFX_LAND, 0);
+        fx_burst(x + 0.5f, y + 0.5f, 5, 3, ".'", (SDL_Color){ 220, 180, 130, 255 });
+    }
+}
+
+static void market_turn(Cursor *c, const Act *a)
+{
+    if (a->dy) { c->row = (c->row + G_COUNT + a->dy) % G_COUNT; audio_sfx(SFX_MOVE, 0); }
+    if (a->dx) {                              /* off, 0, 10, 20 ... 200 */
+        int k = sim.keep[c->row];
+        k = a->dx > 0 ? (k == KEEP_OFF ? 0 : k + 10) : (k == 0 ? KEEP_OFF : k == KEEP_OFF ? KEEP_OFF : k - 10);
+        sim.keep[c->row] = k > 200 ? 200 : k;
+        audio_sfx(SFX_MOVE, 0);
+    }
+    if (a->place) {
+        int money = sim_sell(&sim, (Good)c->row, 10);
+        if (money) { audio_sfx(SFX_CRYSTAL, 4); fx_text(c->x + 1.0f, (float)c->y, shiny_text(money), (SDL_Color){ 255, 215, 90, 255 }); }
+        else audio_sfx(SFX_HURT, 0);
+    }
+    if (a->cancel || a->prev || a->next) { c->panel = false; audio_sfx(SFX_MOVE, 0); }
+}
+
 static void player_turn(int i, float dt, const Mouse *mouse)
 {
     Cursor *c = &cur[i];
     Act a;
     input_player(i, n_players, dt, &a);
-    c->x = SDL_clamp(c->x + a.dx, 0, MW - 2);
-    c->y = SDL_clamp(c->y + a.dy, 0, MH - 2);
+    c->note_t -= dt;
+    if (c->panel) {
+        if (!sim_has_market(&sim)) c->panel = false;
+        market_turn(c, &a);
+        return;
+    }
+    int size = c->sel == B_ROAD ? 1 : 2;
+    c->x = SDL_clamp(c->x + a.dx, 0, MW - size);
+    c->y = SDL_clamp(c->y + a.dy, 0, MH - size);
     if (i == 0 && mouse->moved) {
         int tx, ty;
         if (view_pick(c, mouse->x, mouse->y, &tx, &ty)) { c->x = tx; c->y = ty; }
@@ -202,30 +249,52 @@ static void player_turn(int i, float dt, const Mouse *mouse)
     if (a.next) cycle(c, 1);
     if (a.cancel) { c->sel = -1; audio_sfx(SFX_MOVE, 0); }
     if (a.home) { c->x = sim.start_x; c->y = sim.start_y + 2; }
-    if (a.place) {
-        if (c->sel < 0) note(c, "pick a building first: LB/RB or Q/E");
-        else {
+
+    if (c->sel == B_ROAD) {
+        if (a.place) {
+            const char *why = sim_check(&sim, B_ROAD, c->x, c->y);
+            if (why) note(c, why);
+            pave(c->x, c->y);
+        } else if (a.hold && (c->x != c->px || c->y != c->py)) {
+            int x = c->px, y = c->py;             /* fill gaps of fast moves */
+            for (int n = 0; n < 40 && (x != c->x || y != c->y); n++) {
+                if (x != c->x) x += c->x > x ? 1 : -1;
+                else y += c->y > y ? 1 : -1;
+                pave(x, y);
+            }
+        }
+    } else if (a.place) {
+        int at = sim_at(&sim, c->x, c->y);
+        if (c->sel < 0) {
+            if (at >= 0 && sim.b[at].kind == B_MARKET) {
+                if (sim.b[at].linked) c->panel = true;
+                else note(c, "the market needs a road first");
+            } else note(c, "pick a building first: LB/RB or Q/E");
+        } else {
             const char *why = sim_check(&sim, (Kind)c->sel, c->x, c->y);
             if (!why && sim_build(&sim, (Kind)c->sel, c->x, c->y)) {
                 audio_sfx(SFX_LAND, 0);
                 audio_sfx(SFX_CRYSTAL, c->sel % 8);
                 sparkle(c->x, c->y, GOLD, "*+.'", 22);
                 if (DEF[c->sel].claim) fx_text(c->x + 1.0f, (float)c->y, "new land!", GOLD);
+                if (c->sel != B_LOOKOUT && !sim.b[sim_at(&sim, c->x, c->y)].linked)
+                    note(c, "now connect it with a road!");
             } else {
                 note(c, why ? why : "no room for more buildings");
                 audio_sfx(SFX_HURT, 0);
             }
         }
     }
+    c->px = c->x;
+    c->py = c->y;
     if (a.demolish) {
         int x = c->x, y = c->y;
         if (sim_demolish(&sim, x, y)) {
             audio_sfx(SFX_SHADE, 0);
-            sparkle(x - 1, y - 1, DIM, "x:.", 16);
+            sparkle(x - 1, y - 1, DIM, "x:.", 12);
         } else
             note(c, "nothing to remove here");
     }
-    c->note_t -= dt;
     /* the camera follows once the cursor leaves the middle */
     float mx = (n_players == 1 ? 22.0f : 8.0f), my = (n_players <= 2 ? 11.0f : 4.0f);
     float tx = c->camx, ty = c->camy;
@@ -249,7 +318,7 @@ static void play(float dt, const Mouse *mouse)
         if (e == EV_GOAL) {
             for (int i = 0; i < n_players; i++)
                 fx_burst((float)cur[i].x, (float)cur[i].y, 30, 10, "*+.", GOLD);
-            if (sim.goal >= 12) say("THE GREAT HOWL! Your hollow is a legend.");
+            if (sim.goal >= SIM_GOALS) say("THE GREAT HOWL! Your hollow is a legend.");
         }
     }
     audio_track(1 + sim_season(&sim));
@@ -310,8 +379,10 @@ static void draw_help(void)
     static const char *line[] = {
         "Grow a hollow of 200 foxes among mountains and valleys.",
         "",
+        "Build ROADS from the Great Den: without a road nothing is delivered.",
         "Burrows bring foxes. Foxes need FOOD (berries, mice) and staff your buildings.",
-        "Gatherers, woodcutters and diggers work the terrain around them.",
+        "Gatherers, woodcutters and diggers work the land around them.",
+        "Market: look at it and press Build to choose what to sell.",
         "Store Hollows claim new land. Lookouts reveal the wild.",
         "Winter: bushes and herbs sleep, so keep a stock and mousers.",
         "A full burrow near a Howling Rock, with blankets, becomes SETTLERS.",
@@ -319,7 +390,7 @@ static void draw_help(void)
         "",
         "              Controller      Keyboard 1     Keyboard 2     Mouse (P1)",
         "Cursor        stick / d-pad   W A S D        arrows         move",
-        "Build         A               Space          R-Ctrl         left",
+        "Build         A (hold: road)  Space          R-Ctrl         left",
         "Choose        LB / RB         Q / E          , / .          wheel",
         "Look mode     B               C              -              right",
         "Remove        X               X              R-Shift        middle",
@@ -328,7 +399,7 @@ static void draw_help(void)
     draw_snow();
     gfx_center(60, "HOW TO PLAY", ICE, 3);
     for (int i = 0; i < (int)(sizeof line / sizeof *line); i++)
-        gfx_text(200, 160 + i * 28, line[i], i == 9 ? GOLD : WHITE, 1);
+        gfx_text(200, 130 + i * 28, line[i], strstr(line[i], "Keyboard 1") ? GOLD : WHITE, 1);
     gfx_center(670, "press any button", DIM, 1);
 }
 
@@ -490,9 +561,16 @@ static int screenshots(const char *dir)
                 for (int y = sy - r; y <= sy + r && placed == w; y += 2)
                     for (int x = sx - r; x <= sx + r && placed == w; x += 3)
                         if (sim_build(&sim, want[w], x, y)) placed++;
+        for (int x = sx - 10; x <= sx + 11; x++) sim_build(&sim, B_ROAD, x, sy + 2);
+        for (int y = sy - 8; y <= sy + 9; y++) { sim_build(&sim, B_ROAD, sx - 3, y); sim_build(&sim, B_ROAD, sx + 4, y); }
+        for (int w = 0; w < 1; w++)
+            for (int y = sy + 3; y < sy + 9; y += 1)
+                for (int x = sx - 2; x < sx + 4; x++)
+                    if (!sim_has_market(&sim)) sim_build(&sim, B_MARKET, x, y);
         sim.time = SEASON_LEN * shot[i].season + 5;
         for (int k = 0; k < 40; k++) sim_step(&sim, 0.25f);
         for (int p = 0; p < 4; p++) cur[p].sel = p == 0 ? B_GATHERER : -1;
+        if (shot[i].players == 2) { cur[1].panel = true; sim.keep[G_WOOD] = 50; }
         state = shot[i].players ? ST_PLAY : ST_MENU;
         banner_t = 0;
         trans = -1;
@@ -522,12 +600,24 @@ static int selftest(void)
         for (int t = 0; t < T_COUNT; t++)
             if (!have[t] && t != T_PEAK) { printf("seed %u: terrain %d missing near start\n", seed, t); bad++; }
     }
+    sim_new(&sim, 42);
+    int sx = sim.start_x, sy = sim.start_y;
+    sim.stock[G_WOOD] = 60;
+    if (!sim_build(&sim, B_BURROW, sx + 6, sy)) { puts("cannot build"); bad++; }
+    int at = sim_at(&sim, sx + 6, sy);
+    if (sim.b[at].linked) { puts("linked without road"); bad++; }
+    for (int x = sx + 4; x <= sx + 6; x++) sim_build(&sim, B_ROAD, x, sy + 2);
+    if (!sim.b[at].linked) { puts("road does not link"); bad++; }
+    sim_demolish(&sim, sx + 4, sy + 2);
+    if (sim.b[at].linked) { puts("broken road still links"); bad++; }
+    if (sim_sell(&sim, G_WOOD, 5)) { puts("sold without market"); bad++; }
     const char *tmp = "/tmp/hollow-selftest.world";
     sim_new(&sim, 42);
     sim.stock[G_WOOD] = 77;
     if (!sim_build(&sim, B_BURROW, sim.start_x + 3, sim.start_y)) { puts("cannot build"); bad++; }
     if (!sim_save(&sim, tmp) || !sim_load(&copy, tmp) || copy.residents != 6 ||
-        (int)copy.stock[G_WOOD] != 71 || sim_at(&copy, sim.start_x + 3, sim.start_y) < 0) { puts("save/load broken"); bad++; }
+        (int)copy.stock[G_WOOD] != 71 || sim_at(&copy, sim.start_x + 3, sim.start_y) < 0 ||
+        !copy.road[sim.start_y + 2][sim.start_x]) { puts("save/load broken"); bad++; }
     remove(tmp);
     printf("selftest: %d problems\n", bad);
     return bad != 0;

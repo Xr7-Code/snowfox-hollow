@@ -1,9 +1,12 @@
 # Fox Hollow
 
-A calm ASCII civilisation builder for SnowFoxOS, in the spirit of Anno and
+A calm pixel-art civilisation builder for SnowFoxOS, in the spirit of Anno and
 Unknown Horizons - with foxes, in an open world of mountains and valleys.
 
 - Explore a large generated world, claim land, build production chains
+- Roads with fox carriers: nothing is delivered without a road
+- A market where you sell surplus goods for shinies
+- Small pixel graphics painted by code, ASCII-style intro and menus
 - Three kinds of foxes: Wanderers, Settlers and Elders
 - Seasons, day and night, goals up to the Great Howl
 - 1 to 4 players building one hollow together, split screen
@@ -31,6 +34,14 @@ Without SnowFoxOS (Debian): `sudo ./install.sh`
 | Pause     | Start        | Esc        | Esc        |            |
 
 Game speed (1x to 3x) is in the pause menu.
+
+## Roads and market
+
+Every building needs a road to the Great Den or a Store Hollow. Choose *Road*
+and hold the build button while moving to draw it.
+
+Connect a *Market*, switch to look mode, point at it and press build. Set for
+each good how much to keep; the rest is sold automatically.
 
 ## Production chains
 

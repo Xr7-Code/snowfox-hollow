@@ -8,6 +8,9 @@ typedef struct {
     int x, y;                /* cursor, in tiles          */
     float camx, camy;
     int sel;                 /* building kind, -1 = look  */
+    bool panel;              /* market window open        */
+    int row;                 /* selected good in there    */
+    int px, py;              /* last tile, to paint roads */
     char note[64];
     float note_t;
     SDL_Rect area;           /* where the view was drawn  */

@@ -12,7 +12,6 @@ static TTF_Font *open_font(void)
 {
     const char *paths[] = {
         "/usr/local/share/fonts/JetBrainsMono/JetBrainsMonoNerdFont-Regular.ttf",
-        "/usr/local/share/fonts/JetBrainsMonoNerdFont-Regular.ttf",
         "/usr/share/fonts/truetype/dejavu/DejaVuSansMono.ttf",
     };
     const char *env = SDL_getenv("HOLLOW_FONT");
@@ -23,7 +22,10 @@ static TTF_Font *open_font(void)
         char path[512] = "";
         FILE *p = popen("fc-match -f '%{file}' monospace 2>/dev/null", "r");
         if (p) {
-            if (fgets(path, sizeof path, p)) f = TTF_OpenFont(path, 32);
+            if (fgets(path, sizeof path, p)) {
+                path[strcspn(path, "\r\n")] = 0;
+                if (path[0]) f = TTF_OpenFont(path, 32);
+            }
             pclose(p);
         }
     }
@@ -44,7 +46,7 @@ bool gfx_init(void)
         fprintf(stderr, "hollow: %s\n", SDL_GetError());
         return false;
     }
-    SDL_SetHint(SDL_HINT_RENDER_SCALE_QUALITY, "1");
+    SDL_SetHint(SDL_HINT_RENDER_SCALE_QUALITY, "0");
     SDL_RenderSetLogicalSize(ren, SCREEN_W, SCREEN_H);
     SDL_SetRenderDrawBlendMode(ren, SDL_BLENDMODE_BLEND);
     SDL_ShowCursor(SDL_DISABLE);
@@ -81,8 +83,12 @@ bool gfx_init(void)
 
 void gfx_quit(void)
 {
-    for (int i = 0; i < 95; i++) SDL_DestroyTexture(glyph[i]);
-    SDL_DestroyTexture(glow);
+    for (int i = 0; i < 95; i++) {
+        if (glyph[i]) SDL_DestroyTexture(glyph[i]);
+        glyph[i] = NULL;
+    }
+    if (glow) SDL_DestroyTexture(glow);
+    glow = NULL;
     SDL_DestroyRenderer(ren);
     SDL_DestroyWindow(win);
     TTF_Quit();

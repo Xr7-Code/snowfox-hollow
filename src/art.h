@@ -2,20 +2,7 @@
 #define ART_H
 
 #include <SDL.h>
-
-enum {
-    G_WOOD, G_STONE, G_FOOD, G_FLUFF, G_BLANKET,
-    G_REMEDY, G_JUICE, G_CRYSTAL, G_LANTERN,
-    G_COUNT
-};
-
-enum {
-    B_DEN, B_BURROW, B_GATHERER, B_WOODCUTTER, B_MOUSER,
-    B_QUARRY, B_STORE, B_LOOKOUT, B_HOWL, B_FLUFF,
-    B_WEAVER, B_HERBALIST, B_PRESS, B_CRYSTALDIG, B_LANTERN,
-    B_MARKET,
-    B_COUNT
-};
+#include "sim.h"
 
 enum {
     SP_TREE0, SP_TREE1, SP_TREE2, SP_TREE3,

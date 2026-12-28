@@ -5,11 +5,13 @@
 #include "art.h"
 #include "gfx.h"
 
-#define N 20                             /* largest canvas side */
+#define N 56                             /* largest canvas side */
+#define BW 48                            /* building sprites, drawn 1:1 */
+#define BH 56
 static Uint32 cv[N][N];
 static int cw, ch_;
 static SDL_Texture *tex[SP_COUNT];
-static SDL_Texture *road_tex[256];       /* 4 edges + 4 gated corners */
+static SDL_Texture *road_tex[256];       /* 4 sides + 4 corners */
 
 enum {
     INK = 0x24171c, WHITE = 0xf7f5f2, SNOW = 0xe6effa, SILVER = 0xc3cbd6, GREY = 0x8d95a5,
@@ -73,11 +75,9 @@ static void finish_tex(SDL_Texture **out)
 {
     SDL_Texture *t = SDL_CreateTexture(ren, SDL_PIXELFORMAT_ARGB8888, SDL_TEXTUREACCESS_STATIC, cw, ch_);
     if (!t) return;
-    SDL_UpdateTexture(t, NULL, cv, cw * (int)sizeof(Uint32));
+    SDL_UpdateTexture(t, NULL, cv, (int)sizeof cv[0]);
     SDL_SetTextureBlendMode(t, SDL_BLENDMODE_BLEND);
-#if SDL_VERSION_ATLEAST(3, 0, 0)
-    SDL_SetTextureScaleMode(t, SDL_SCALEMODE_NEAREST);
-#endif
+    SDL_SetTextureScaleMode(t, SDL_ScaleModeNearest);
     *out = t;
 }
 static void finish(int id)
@@ -85,75 +85,56 @@ static void finish(int id)
     finish_tex(&tex[id]);
 }
 
-/* cosy fox-styled roof & cottage helpers */
-static void roof_dome(int cx, int y, int rx, int ry, int main_c, int hi_c)
+/* Roads are one connected surface, as in Unknown Horizons: neighbouring road
+ * tiles melt together, so two roads side by side become one broad street.
+ * mask bits 0..3 = N, E, S, W; bits 4..7 = NE, SE, SW, NW. */
+#define RT 20
+#define RM 3                              /* grass margin on open sides */
+static bool road_inside(int mask, int x, int y)
 {
-    ell((float)cx, (float)(y + ry), (float)rx, (float)ry, main_c);
-    ell((float)cx - 1.2f, (float)(y + ry - 1), rx * 0.65f, ry * 0.55f, hi_c);
+    float fx = x + 0.5f, fy = y + 0.5f;
+    int sx = fx < RM ? -1 : fx > RT - RM ? 1 : 0, sy = fy < RM ? -1 : fy > RT - RM ? 1 : 0;
+    bool n = mask & 1, e = mask & 2, s = mask & 4, w = mask & 8;
+    bool h = sx < 0 ? w : e, v = sy < 0 ? n : s;
+    if (sx && sy) {
+        int bit = sy < 0 ? (sx < 0 ? 128 : 16) : (sx < 0 ? 64 : 32);
+        if (!h || !v) return false;
+        if (mask & bit) return true;
+        float dx = sx < 0 ? fx : RT - fx, dy = sy < 0 ? fy : RT - fy;
+        return dx * dx + dy * dy > RM * RM;          /* soft inner corner */
+    }
+    if (sx) return h;
+    if (sy) return v;
+    /* round the outer corners of the network */
+    float rx = fx < RT / 2 ? fx : RT - fx, ry = fy < RT / 2 ? fy : RT - fy;
+    bool openx = fx < RT / 2 ? !w : !e, openy = fy < RT / 2 ? !n : !s;
+    if (openx && openy && rx < 9 && ry < 9)
+        return (9 - rx) * (9 - rx) + (9 - ry) * (9 - ry) <= 36;
+    return true;
 }
-static void fox_ears(int cx, int y, int spread, int col)
-{
-    tri(cx - spread, y, 4, 4, col);
-    tri(cx + spread, y, 4, 4, col);
-    px(cx - spread, y + 2, CREAM);
-    px(cx + spread, y + 2, CREAM);
-}
-static void lantern_hang(int x, int y)
-{
-    line(x, y - 2, x, y, DARKWOOD);
-    disc((float)x, (float)(y + 1.5f), 1.6f, GOLD);
-    px(x, y + 1, WHITE);
-}
-static void cottage(int x, int y, int w, int wall, int roof, int accent)
-{
-    ell(x + w * 0.5f, y + 15.5f, w * 0.52f, 2.2f, 0x4a3428);
-    box(x + 2, y + 8, w - 4, 7, wall);
-    roof_dome(x + w / 2, y + 2, w / 2 + 1, 5, roof, accent);
-    box(x + w / 2 - 1, y + 11, 3, 4, DARKWOOD);
-    px(x + w / 2, y + 12, GOLD);
-    box(x + 3, y + 10, 2, 2, GOLD);
-    box(x + w - 5, y + 10, 2, 2, GOLD);
-}
-
-/* Endless-Horizons-style merged road tile:
- * bits 0..3 = N, E, S, W; bits 4..7 = NE, SE, SW, NW (only active when both edges exist) */
 static void road_tile(int mask)
 {
-    int n = (mask & 1) != 0, e = (mask & 2) != 0, s = (mask & 4) != 0, w = (mask & 8) != 0;
-    int ne = n && e && (mask & 16);
-    int se = s && e && (mask & 32);
-    int sw = s && w && (mask & 64);
-    int nw = n && w && (mask & 128);
-
-    begin(10, 10);
-
-    /* Core fill + full bleed into connected neighbors so adjacent roads form plazas */
-    box(1, 1, 8, 8, TAN);
-    if (n) box(1, 0, 8, 2, TAN);
-    if (s) box(1, 8, 8, 2, TAN);
-    if (w) box(0, 1, 2, 8, TAN);
-    if (e) box(8, 1, 2, 8, TAN);
-    if (nw) box(0, 0, 2, 2, TAN);
-    if (ne) box(8, 0, 2, 2, TAN);
-    if (sw) box(0, 8, 2, 2, TAN);
-    if (se) box(8, 8, 2, 2, TAN);
-
-    /* Earthy sub-border only on exposed outer edges */
-    if (!n) box(0, 0, 10, 1, EARTH);
-    if (!s) box(0, 9, 10, 1, EARTH);
-    if (!w) box(0, 0, 1, 10, EARTH);
-    if (!e) box(9, 0, 1, 10, EARTH);
-
-    /* Subtle compaction speckles inside merged areas */
-    px(3, 3, CREAM);
-    px(7, 6, 0xc79a63);
-    if (n && s && e && w) px(5, 5, CREAM);
-
-    /* Soft dark rim strictly outside the road network */
-    if (!n) for (int x = 0; x < 10; x++) if (!(cv[0][x] & 0xff000000u)) px(x, 0, 0x70000000u | INK);
-    if (!s) for (int x = 0; x < 10; x++) if (!(cv[9][x] & 0xff000000u)) px(x, 9, 0x70000000u | INK);
-    if (!w) for (int y = 0; y < 10; y++) if (!(cv[y][0] & 0xff000000u)) px(0, y, 0x70000000u | INK);
-    if (!e) for (int y = 0; y < 10; y++) if (!(cv[y][9] & 0xff000000u)) px(9, y, 0x70000000u | INK);
+    static const int stone[][2] = { {4,3}, {13,2}, {18,8}, {8,9}, {2,14}, {13,13}, {8,18} };
+    begin(RT, RT);
+    for (int y = 0; y < RT; y++)
+        for (int x = 0; x < RT; x++)
+            if (road_inside(mask, x, y)) px(x, y, 0xd3ad74);
+    /* cobbles wrap around the tile edge, so the paving has no seams */
+    for (int k = 0; k < 7; k++)
+        for (int dy = -1; dy <= 1; dy++)
+            for (int dx = -2; dx <= 2; dx++) {
+                if (dy && (dx < -1 || dx > 1)) continue;
+                int x = (stone[k][0] + dx + RT) % RT, y = (stone[k][1] + dy + RT) % RT;
+                if (cv[y][x]) px(x, y, dy > 0 ? 0xbb9260 : k % 3 ? 0xe3c28c : 0xdcb880);
+            }
+    for (int y = 0; y < RT; y++)                       /* earthy kerb */
+        for (int x = 0; x < RT; x++) {
+            if (!road_inside(mask, x, y)) continue;
+            if ((x > 0 && !road_inside(mask, x - 1, y)) || (x < RT - 1 && !road_inside(mask, x + 1, y)) ||
+                (y > 0 && !road_inside(mask, x, y - 1)) || (y < RT - 1 && !road_inside(mask, x, y + 1)))
+                px(x, y, 0x8f6a45);
+        }
+    outline();
 }
 
 static void terrain(void)
@@ -220,7 +201,6 @@ static void terrain(void)
     for (int m = 0; m < 256; m++) {
         road_tile(m);
         finish_tex(&road_tex[m]);
-        if (m < 16) tex[SP_ROAD + m] = road_tex[m];
     }
 }
 
@@ -238,122 +218,384 @@ static void icons(void)
     ICON(G_LANTERN) box(3, 2, 4, 1, DARKWOOD); box(4, 1, 2, 1, DARKWOOD); box(3, 3, 4, 5, GOLD); box(4, 4, 2, 3, WHITE); box(3, 8, 4, 1, DARKWOOD); outline(); finish(SP_ICON + G_LANTERN);
 #undef ICON
     begin(10, 10); disc(5, 5, 4, GOLD); disc(5, 5, 2.2f, 0xd9a21f); box(4, 3, 1, 4, WHITE); outline(); finish(SP_COIN);
-    /* a carrier fox, looking right */
-    begin(12, 10);
-    box(0, 3, 3, 3, ORANGE); px(0, 3, CREAM); px(0, 4, CREAM);
-    box(3, 4, 5, 3, ORANGE); box(7, 2, 4, 4, ORANGE); px(7, 1, ORANGE); px(10, 1, ORANGE);
-    box(9, 4, 3, 2, CREAM); px(9, 3, INK); px(11, 4, INK);
-    px(3, 7, INK); px(4, 7, DARKWOOD); px(7, 7, INK); px(6, 7, DARKWOOD);
-    outline(); finish(SP_FOX);
     begin(10, 10); box(0, 4, 10, 3, TAN); line(1, 1, 8, 9, RED); line(2, 1, 9, 9, RED); line(8, 1, 1, 9, RED); line(9, 1, 2, 9, RED); outline(); finish(SP_NOROAD);
     begin(10, 10); disc(5, 5, 4.5f, RED); box(4, 2, 2, 4, WHITE); box(4, 7, 2, 2, WHITE); outline(); finish(SP_ALERT);
     begin(10, 10); line(1, 1, 5, 1, WHITE); line(5, 1, 1, 5, WHITE); line(1, 5, 5, 5, WHITE); line(5, 6, 8, 6, SKY); line(8, 6, 5, 9, SKY); line(5, 9, 8, 9, SKY); outline(); finish(SP_SLEEP);
 }
 
+/* ---- cute fox architecture -------------------------------------------- */
+enum { FUR = 0xf4953c, FURD = 0xd96f22, BLUSH = 0xf58f8a, STONE = 0xaab1c0, BRICK = 0xc25a46 };
+
+/* parts are painted on their own layer, get a rim, then go on top */
+static Uint32 under[N][N];
+static void layer(void) { memcpy(under, cv, sizeof cv); memset(cv, 0, sizeof cv); }
+static void stick(void)
+{
+    outline();
+    for (int y = 0; y < ch_; y++)
+        for (int x = 0; x < cw; x++) {
+            if (!cv[y][x]) cv[y][x] = under[y][x];
+            else if ((cv[y][x] >> 24) != 0xff && (under[y][x] >> 24) == 0xff) {   /* rim over paint */
+                Uint32 u = under[y][x];
+                cv[y][x] = 0xff000000u | ((u >> 2) & 0x3f3f3f) | 0x120a0e;
+            }
+        }
+}
+static void poly3(float ax, float ay, float bx, float by, float cx, float cy, int c)
+{
+    for (int y = 0; y < ch_; y++)
+        for (int x = 0; x < cw; x++) {
+            float px_ = x + 0.5f, py_ = y + 0.5f;
+            float d1 = (px_ - bx) * (ay - by) - (ax - bx) * (py_ - by);
+            float d2 = (px_ - cx) * (by - cy) - (bx - cx) * (py_ - cy);
+            float d3 = (px_ - ax) * (cy - ay) - (cx - ax) * (py_ - ay);
+            if (!((d1 < 0 || d2 < 0 || d3 < 0) && (d1 > 0 || d2 > 0 || d3 > 0))) px(x, y, c);
+        }
+}
+/* a pair of big fox ears, bases at (cx +- spread, y) */
+static void ears(int cx, int y, int spread, int w, int h, int col)
+{
+    for (int k = -1; k <= 1; k += 2) {
+        float m = (float)(cx + k * spread), tip = m + k * w * 0.2f;
+        layer();
+        poly3(m - w / 2.0f, (float)y, m + w / 2.0f, (float)y, tip, (float)(y - h), col);
+        poly3(m - w / 4.0f, (float)y - 1, m + w / 4.0f, (float)y - 1, tip - k * 0.5f, y - h * 0.65f, CREAM);
+        poly3(tip - w * 0.17f, y - h * 0.72f, tip + w * 0.17f, y - h * 0.72f, tip, (float)(y - h), DARKWOOD);
+        stick();
+    }
+}
+/* curled tail with a white tip; dir = 1 sweeps to the right */
+static void tail(int x, int y, int dir)
+{
+    layer();
+    ell((float)x, (float)y, 5, 3.6f, FUR);
+    ell(x + dir * 3.5f, y - 3.5f, 3.8f, 4.2f, FUR);
+    ell(x + dir * 3.8f, y - 6.5f, 2.8f, 2.8f, WHITE);
+    stick();
+}
+/* sleepy happy fox face, used on gables and doors */
+static void face(int cx, int cy)
+{
+    for (int k = -1; k <= 1; k += 2) {
+        int x = cx + k * 5 - (k > 0);
+        px(x - 1, cy, INK); px(x, cy - 1, INK); px(x + 1, cy - 1, INK); px(x + 2, cy, INK);
+        box(cx + k * 8 - 1, cy + 2, 3, 2, BLUSH);
+    }
+    box(cx - 2, cy + 2, 4, 2, INK); px(cx - 1, cy + 4, INK); px(cx, cy + 4, INK);
+}
+/* a small chibi fox standing with its feet at (x, y) */
+static void kit(int x, int y)
+{
+    layer();                                  /* tail */
+    ell(x + 6.0f, y - 4.0f, 3.6f, 3.0f, FUR); ell(x + 7.5f, y - 6.5f, 2.2f, 2.4f, WHITE);
+    stick();
+    layer();                                  /* body */
+    ell((float)x, y - 4.0f, 4.0f, 4.2f, FUR); ell((float)x, y - 3.0f, 2.2f, 3.0f, CREAM);
+    box(x - 3, y - 1, 2, 1, DARKWOOD); box(x + 1, y - 1, 2, 1, DARKWOOD);
+    stick();
+    ears(x, y - 14, 4, 5, 5, FUR);
+    layer();                                  /* head */
+    ell((float)x, y - 11.0f, 6.5f, 5.0f, FUR);
+    ell(x - 3.0f, y - 9.0f, 3.2f, 2.4f, WHITE); ell(x + 3.0f, y - 9.0f, 3.2f, 2.4f, WHITE);
+    box(x - 4, y - 12, 2, 2, INK); box(x + 2, y - 12, 2, 2, INK);
+    px(x - 4, y - 12, WHITE); px(x + 2, y - 12, WHITE);
+    box(x - 1, y - 9, 2, 1, INK);
+    px(x - 5, y - 9, BLUSH); px(x + 4, y - 9, BLUSH);
+    stick();
+}
+static void shadow(void) { ell(24, 52.5f, 22, 3.2f, 0x4a3428); }
+static void walls(int x, int y, int w, int h, int c, int shade)
+{
+    layer();
+    box(x, y + 2, w, h - 2, c); box(x + 2, y, w - 4, 2, c);
+    box(x, y + h - 3, w, 3, shade);
+    stick();
+}
+/* round, soft roof with shingle rows */
+static void dome(int cx, int base, int rx, int h, int c, int hi)
+{
+    layer();
+    for (int j = 0; j < h; j++) {
+        int half = (int)(rx * sqrtf(1.0f - ((float)(h - 1 - j) / h) * ((float)(h - 1 - j) / h)) + 0.5f);
+        box(cx - half, base - h + j, half * 2, 1, c);
+        if (j > 1 && j % 4 == 0)
+            for (int x = cx - half + 2 + (j % 8 ? 3 : 0); x < cx + half - 2; x += 6) box(x, base - h + j, 3, 1, hi);
+    }
+    ell(cx - rx * 0.45f, base - h * 0.62f, rx * 0.22f, h * 0.16f, hi);
+    box(cx - rx - 1, base - 2, rx * 2 + 2, 3, hi);
+    stick();
+}
+static void door(int cx, int bottom, int w, int h)
+{
+    layer();
+    disc((float)cx, bottom - h + w / 2.0f, w / 2.0f, DARKWOOD);
+    box(cx - w / 2, bottom - h + w / 2, w, h - w / 2, DARKWOOD);
+    box(cx, bottom - h + 2, 1, h - 2, WOOD);
+    box(cx + w / 2 - 3, bottom - h / 2, 2, 2, GOLD);
+    stick();
+}
+static void window(int cx, int cy, int r)
+{
+    layer();
+    disc((float)cx, (float)cy, (float)r, DARKWOOD);
+    disc((float)cx, (float)cy, r - 1.4f, GOLD);
+    box(cx - r + 1, cy, r * 2 - 2, 1, DARKWOOD); box(cx, cy - r + 1, 1, r * 2 - 2, DARKWOOD);
+    px(cx - 2, cy - 2, WHITE);
+    stick();
+}
+static void flowers(int x, int y, int n)
+{
+    for (int i = 0; i < n; i++) {
+        int c = i % 3 == 0 ? PINK : i % 3 == 1 ? WHITE : GOLD, fx = x + i * 4, fy = y + (i & 1);
+        px(fx, fy + 1, GREEN); px(fx - 1, fy, c); px(fx + 1, fy, c); px(fx, fy - 1, c); px(fx, fy, ORANGE);
+    }
+}
+static void log_end(int x, int y)
+{
+    layer(); disc((float)x, (float)y, 3.6f, WOOD); disc((float)x, (float)y, 2.4f, TAN); px(x - 1, y - 1, WOOD);
+    px(x, y, DARKWOOD); stick();
+}
+static void crystal(int x, int y, int h, int c)
+{
+    layer();
+    poly3(x - 3.0f, (float)(y - h + 4), x + 3.0f, (float)(y - h + 4), (float)x, (float)(y - h), c);
+    box(x - 3, y - h + 4, 6, h - 4, c); box(x - 2, y - h + 4, 2, h - 5, WHITE);
+    stick();
+}
+
+static void lantern_hang(int x, int y)
+{
+    layer(); box(x, y - 5, 1, 5, DARKWOOD); disc(x + 0.5f, y + 2.5f, 3.4f, GOLD); box(x - 1, y - 1, 3, 1, BRICK);
+    box(x - 1, y + 1, 2, 2, WHITE); stick();
+}
+static void den(void)
+{
+    tail(39, 46, 1);
+    ears(24, 22, 14, 14, 17, FUR);
+    dome(24, 50, 22, 34, FUR, FURD);
+    layer(); ell(14, 43, 11, 7.5f, WHITE); ell(34, 43, 11, 7.5f, WHITE); ell(24, 45, 12, 6, WHITE); stick();
+    face(24, 31);
+    door(24, 51, 13, 14);
+    layer(); box(23, 5, 2, 13, DARKWOOD); box(25, 5, 10, 7, PURPLE); box(35, 7, 2, 3, PURPLE);
+    disc(29.5f, 8.5f, 2, GOLD); stick();
+    lantern_hang(5, 40); lantern_hang(42, 40);
+}
+static void burrow(int tier)
+{
+    static const int roof[] = { 0x6fbf5e, 0x5f97e6, 0xe9697b }, hi[] = { 0xa8e072, 0x9adbff, 0xffb0b8 };
+    if (tier >= 1) { layer(); box(33, 14, 6, 12, BRICK); box(32, 13, 8, 2, STONE); stick();
+                     disc(37, 9, 2.5f, SILVER); disc(40, 4.5f, 3, SNOW); }
+    tail(tier == 2 ? 7 : 40, 46, tier == 2 ? -1 : 1);
+    walls(8, 30, 32, 21, CREAM, TAN);
+    ears(24, 20, 11, 11, 14, FUR);
+    dome(24, 33, 21, 20, roof[tier], hi[tier]);
+    door(tier ? 17 : 24, 51, 10, 14);
+    if (tier) window(32, 41, 6); else { window(13, 41, 4); window(35, 41, 4); }
+    if (tier) flowers(27, 48, 4); else flowers(10, 49, 2);
+    if (tier == 2) {
+        layer(); poly3(24, 3, 20, 14, 30, 8, GOLD); poly3(24, 16, 18, 7, 30, 8, GOLD); box(21, 7, 6, 5, GOLD);
+        px(23, 9, WHITE); stick();
+    }
+}
+static void gatherer(void)
+{
+    walls(5, 30, 28, 21, CREAM, TAN);
+    ears(19, 21, 10, 10, 13, FUR);
+    dome(19, 33, 18, 19, RED, 0xff8f95);
+    for (int i = 0; i < 4; i++) { px(9 + i * 7, 22 + (i & 1) * 4, CREAM); px(10 + i * 7, 22 + (i & 1) * 4, CREAM); }
+    layer(); box(18, 9, 2, 6, GREEN); ell(23, 10, 4, 2.2f, LIME); stick();
+    door(14, 51, 10, 14); window(26, 41, 4);
+    kit(36, 52);
+    layer(); box(25, 46, 10, 6, WOOD); box(25, 48, 10, 1, DARKWOOD); disc(27.5f, 45, 2.4f, RED);
+    disc(32.5f, 45, 2.4f, BERRY); disc(30, 43.5f, 2.4f, RED); stick();
+}
+static void woodcutter(void)
+{
+    walls(4, 28, 30, 23, WOOD, DARKWOOD);
+    for (int y = 34; y < 48; y += 5) box(4, y, 30, 1, DARKWOOD);
+    ears(19, 20, 10, 10, 13, FUR);
+    dome(19, 31, 19, 18, 0x4f8a5a, 0x79b86a);
+    door(17, 51, 11, 15); window(28, 39, 4);
+    log_end(6, 49); log_end(13, 49); log_end(9, 43);
+    kit(37, 52);
+    layer(); box(44, 31, 2, 20, DARKWOOD); box(39, 31, 6, 7, SILVER); box(39, 31, 2, 7, WHITE); stick();
+}
+static void mouser(void)
+{
+    tail(6, 47, -1);
+    walls(7, 30, 28, 21, CREAM, TAN);
+    ears(21, 21, 10, 11, 14, FUR);
+    dome(21, 33, 18, 19, PURPLE, LILAC);
+    face(21, 23);
+    door(18, 51, 11, 15);
+    kit(36, 52);
+    layer(); ell(8, 49, 5, 3.5f, SILVER); disc(12, 47, 3, SILVER); disc(12, 43.5f, 2, PINK); px(13, 47, INK);
+    px(15, 48, PINK); line(3, 49, 1, 46, PINK); stick();
+}
+static void quarry(void)
+{
+    ears(22, 24, 11, 12, 14, STONE);
+    dome(22, 50, 20, 30, STONE, SILVER);
+    for (int y = 28; y < 46; y += 7)
+        for (int x = 8 + (y % 2) * 4; x < 36; x += 10) { box(x, y, 5, 1, GREY); box(x + 5, y - 3, 1, 3, GREY); }
+    door(18, 51, 13, 17);
+    kit(36, 52);
+    layer(); ell(36, 37.5f, 7, 3.5f, GOLD); box(29, 39, 15, 2, GOLD); disc(36, 36, 1.6f, WHITE); stick();
+    layer(); box(44, 34, 2, 17, DARKWOOD); box(40, 32, 8, 3, SLATE); px(40, 35, SLATE); px(47, 35, SLATE); stick();
+    layer(); box(3, 45, 8, 7, SILVER); box(3, 45, 8, 2, WHITE); box(10, 47, 6, 5, GREY); stick();
+}
+static void store(void)
+{
+    walls(6, 27, 36, 24, BRICK, 0x94402f);
+    ears(24, 19, 13, 13, 15, FUR);
+    dome(24, 31, 23, 20, DARKWOOD, WOOD);
+    face(24, 21);
+    layer(); box(15, 34, 18, 17, 0x3a241c); box(16, 35, 16, 1, DARKWOOD); line(15, 34, 8, 37, CREAM);
+    box(17, 42, 6, 9, CREAM); box(25, 44, 7, 7, TAN); disc(20, 40, 3, RED); box(27, 39, 4, 5, BLUE); stick();
+    layer(); box(2, 42, 11, 10, TAN); line(2, 42, 12, 51, WOOD); line(12, 42, 2, 51, WOOD); stick();
+    layer(); ell(40, 46, 6, 6, 0xd4be9a); box(37, 39, 6, 3, 0xd4be9a); box(36, 41, 8, 1, DARKWOOD); stick();
+}
+static void lookout(void)
+{
+    layer(); line(11, 52, 16, 26, WOOD); line(12, 52, 17, 26, WOOD); line(36, 52, 31, 26, WOOD); line(37, 52, 32, 26, WOOD);
+    line(14, 45, 33, 32, DARKWOOD); line(14, 32, 33, 45, DARKWOOD); stick();
+    kit(23, 28);
+    layer(); box(9, 25, 30, 4, WOOD); box(9, 21, 2, 5, DARKWOOD); box(37, 21, 2, 5, DARKWOOD);
+    box(9, 20, 8, 2, TAN); box(31, 20, 8, 2, TAN); stick();
+    layer(); box(31, 16, 10, 3, DARKWOOD); box(39, 15, 3, 5, GOLD); px(41, 16, SKY); stick();
+    layer(); box(8, 3, 2, 18, DARKWOOD); poly3(10, 3, 10, 12, 23, 7, ORANGE); disc(13, 7.5f, 1.8f, CREAM); stick();
+}
+static void howl(void)
+{
+    layer(); disc(36, 12, 10, 0xfff1b8); disc(33, 9, 2, 0xf2dc90); disc(39, 15, 2.6f, 0xf2dc90); stick();
+    px(6, 8, WHITE); px(12, 4, WHITE); px(5, 22, WHITE); px(44, 27, WHITE); px(9, 16, GOLD);
+    dome(24, 52, 22, 20, GREY, SILVER);
+    dome(19, 40, 12, 10, STONE, SILVER);
+    tail(31, 31, 1);
+    layer(); ell(23, 28, 7, 8, FUR); ell(21, 30, 3.6f, 5, CREAM); box(19, 34, 3, 2, DARKWOOD); stick();
+    ears(24, 14, 4, 6, 8, FUR);
+    layer(); ell(23, 17, 7, 6, FUR); poly3(17, 17, 24, 13, 18, 7, FUR); ell(20, 17, 4, 3.5f, WHITE);
+    box(17, 7, 3, 2, INK); line(23, 16, 25, 14, INK); line(25, 14, 27, 16, INK); px(27, 19, BLUSH); px(28, 19, BLUSH); stick();
+    flowers(8, 48, 3); flowers(33, 49, 3);
+}
+static void fluff(void)
+{
+    walls(5, 31, 28, 20, CREAM, TAN);
+    ears(19, 18, 10, 10, 13, FUR);
+    layer(); disc(9, 27, 8, WHITE); disc(29, 27, 8, WHITE); disc(19, 21, 11, WHITE); disc(19, 29, 8, SNOW);
+    disc(14, 20, 3, LILAC); disc(27, 25, 3, LILAC); stick();
+    door(14, 51, 10, 14); window(26, 42, 4);
+    kit(36, 52);
+    layer(); disc(29, 46, 4, LILAC); disc(34, 47, 3.5f, WHITE); disc(31, 43, 3, WHITE); stick();
+    layer(); box(45, 36, 1, 16, GREEN); disc(45, 34, 2.6f, LILAC); stick();
+}
+static void weaver(void)
+{
+    walls(4, 29, 27, 22, CREAM, TAN);
+    ears(17, 20, 9, 10, 13, FUR);
+    dome(17, 32, 17, 18, BLUE, SKY);
+    door(12, 51, 10, 14); window(24, 40, 4);
+    layer(); box(44, 25, 2, 27, DARKWOOD); line(31, 27, 44, 28, TAN); stick();
+    layer(); box(33, 29, 10, 13, BLUE); box(33, 32, 10, 2, GOLD); box(33, 37, 10, 2, CREAM);
+    for (int x = 33; x < 43; x += 2) box(x, 42, 1, 2, SKY);
+    stick();
+    kit(32, 52);
+    layer(); disc(42, 49, 4, PINK); line(39, 48, 45, 50, BERRY); line(40, 51, 44, 46, BERRY); stick();
+}
+static void herbalist(void)
+{
+    walls(6, 30, 28, 21, SNOW, SILVER);
+    ears(20, 21, 10, 11, 14, FUR);
+    dome(20, 33, 18, 19, DARKGREEN, LIME);
+    layer(); disc(20, 23, 6, WHITE); box(19, 19, 3, 9, GREEN); box(16, 22, 9, 3, GREEN); stick();
+    door(16, 51, 10, 14); window(28, 41, 4);
+    kit(37, 52);
+    flowers(32, 39, 3);
+    layer(); box(2, 44, 6, 8, LIME); box(3, 41, 4, 3, TAN); box(3, 47, 4, 2, WHITE); stick();
+}
+static void press(void)
+{
+    ears(20, 22, 10, 11, 13, FUR);
+    layer(); ell(20, 37, 17, 17, WOOD); box(5, 22, 30, 30, WOOD);
+    for (int x = 10; x < 34; x += 6) box(x, 22, 1, 30, DARKWOOD);
+    box(5, 28, 30, 3, SLATE); box(5, 45, 30, 3, SLATE); stick();
+    dome(20, 24, 17, 9, PURPLE, LILAC);
+    face(20, 35);
+    door(20, 52, 9, 10);
+    kit(39, 52);
+    layer(); box(29, 43, 6, 8, SNOW); box(30, 46, 4, 4, PURPLE); line(33, 39, 31, 45, RED); stick();
+}
+static void crystaldig(void)
+{
+    ears(22, 25, 12, 13, 15, SLATE);
+    dome(22, 50, 21, 31, SLATE, GREY);
+    layer(); disc(20, 40, 10, INK); box(10, 40, 20, 11, INK); stick();
+    layer(); box(9, 33, 22, 3, WOOD); box(9, 36, 3, 15, WOOD); box(28, 36, 3, 15, WOOD); stick();
+    crystal(17, 51, 11, CYAN); crystal(24, 51, 7, SKY); crystal(6, 47, 13, CYAN); crystal(36, 27, 12, LILAC);
+    kit(37, 52);
+    layer(); ell(37, 37.5f, 7, 3.5f, GOLD); box(30, 39, 15, 2, GOLD); disc(37, 36, 2, CYAN); stick();
+}
+static void lantern_maker(void)
+{
+    walls(6, 29, 28, 22, 0x8a6a9a, 0x664c78);
+    ears(20, 20, 10, 11, 14, FUR);
+    dome(20, 32, 18, 19, 0xd9702c, GOLD);
+    door(16, 51, 10, 15); window(28, 40, 5);
+    lantern_hang(5, 36);
+    kit(37, 52);
+    layer(); line(44, 50, 44, 24, DARKWOOD); line(44, 24, 40, 24, DARKWOOD); box(37, 26, 7, 9, GOLD);
+    box(39, 28, 3, 5, WHITE); box(37, 25, 7, 2, BRICK); box(37, 34, 7, 2, BRICK); stick();
+}
+static void market(void)
+{
+    layer(); box(5, 22, 3, 30, DARKWOOD); box(40, 22, 3, 30, DARKWOOD); box(8, 26, 32, 14, 0x6a4636); stick();
+    kit(24, 42);
+    layer(); box(3, 38, 42, 14, WOOD); box(2, 37, 44, 3, TAN);
+    for (int x = 10; x < 42; x += 8) box(x, 41, 1, 11, DARKWOOD);
+    stick();
+    layer(); disc(9, 35, 3.4f, RED); disc(15, 35, 3.4f, BERRY); disc(12, 31.5f, 3, RED); stick();
+    layer(); box(32, 33, 11, 5, BLUE); box(32, 35, 11, 1, SKY); box(34, 29, 7, 4, LILAC); stick();
+    layer(); disc(22, 45.5f, 4, GOLD); box(21, 43, 2, 5, WHITE); stick();
+    ears(24, 14, 13, 12, 13, FUR);
+    layer();
+    for (int i = 0; i < 6; i++) {
+        int col = i % 2 ? CREAM : ORANGE;
+        poly3(2 + i * 7.34f, 21, 2 + (i + 1) * 7.34f, 21, 10 + (i + 1) * 4.67f, 11, col);
+        poly3(2 + i * 7.34f, 21, 10 + (i + 1) * 4.67f, 11, 10 + i * 4.67f, 11, col);
+        box((int)(2 + i * 7.34f), 21, (int)(9.34f + i * 7.34f) - (int)(2 + i * 7.34f), 4, col);
+        ell(5.67f + i * 7.34f, 25, 3.67f, 2.6f, col);
+    }
+    stick();
+}
+
 static void buildings(void)
 {
-#define BEGIN begin(20, 20); ell(10, 18.2f, 8.8f, 1.6f, 0x4a3428);
-#define END(k) outline(); finish(SP_BUILDING + (k));
-    BEGIN                                   /* Great Den: cosy fox-ear mound & banner */
-    roof_dome(10, 10, 8.5f, 7.5f, EARTH, TAN);
-    fox_ears(6, 5, 2, ORANGE); fox_ears(14, 5, 2, ORANGE);
-    ell(10, 16.5f, 3.6f, 2.5f, INK); box(7, 16, 6, 2, INK); px(8, 16, GOLD); px(11, 16, GOLD);
-    line(10, 1, 10, 9, DARKWOOD); box(11, 1, 5, 4, PURPLE); px(13, 2, GOLD);
-    lantern_hang(3, 12); lantern_hang(17, 12);
-    END(B_DEN)
-    for (int tier = 0; tier < 3; tier++) {  /* Burrow: rounded cottage with tier roof */
-        static const int roof[] = { GREEN, BLUE, GOLD };
-        static const int hi[]   = { LIME, SKY, CREAM };
-        BEGIN
-        cottage(3, 3, 14, CREAM, roof[tier], hi[tier]);
-        fox_ears(10, 1, 3, ORANGE);
-        if (tier >= 1) box(14, 4, 2, 4, SLATE);
-        if (tier == 2) { line(10, 0, 10, 2, DARKWOOD); px(11, 0, RED); }
-        outline(); finish(tier ? SP_BURROW1 + tier - 1 : SP_BUILDING + B_BURROW);
+    static const struct { int kind; void (*paint)(void); } all[] = {
+        { B_DEN, den }, { B_GATHERER, gatherer }, { B_WOODCUTTER, woodcutter }, { B_MOUSER, mouser },
+        { B_QUARRY, quarry }, { B_STORE, store }, { B_LOOKOUT, lookout }, { B_HOWL, howl },
+        { B_FLUFF, fluff }, { B_WEAVER, weaver }, { B_HERBALIST, herbalist }, { B_PRESS, press },
+        { B_CRYSTALDIG, crystaldig }, { B_LANTERN, lantern_maker }, { B_MARKET, market } };
+    for (int i = 0; i < (int)(sizeof all / sizeof *all); i++) {
+        begin(BW, BH); shadow(); all[i].paint(); outline(); finish(SP_BUILDING + all[i].kind);
     }
-    BEGIN                                   /* Berry Gatherer: woven basket & berries */
-    ell(10, 14, 6.2f, 4.2f, WOOD); line(4, 13, 15, 13, DARKWOOD); line(4, 15, 15, 15, DARKWOOD);
-    disc(6.8f, 9.5f, 3.0f, RED); disc(13.2f, 9.5f, 3.0f, BERRY); disc(10, 7.5f, 3.2f, RED);
-    px(6, 8, WHITE); px(9, 5, WHITE); px(12, 8, WHITE);
-    box(9, 2, 2, 3, GREEN); box(11, 2, 3, 2, LIME);
-    END(B_GATHERER)
-    BEGIN                                   /* Woodcutter: stacked logs & axe */
-    for (int i = 0; i < 3; i++) { disc(4 + i * 4, 15.2f, 2.3f, TAN); px(3 + i * 4, 15, DARKWOOD); }
-    for (int i = 0; i < 2; i++) { disc(6 + i * 4, 11.4f, 2.3f, TAN); px(5 + i * 4, 11, DARKWOOD); }
-    line(13, 14, 17, 3, DARKWOOD); line(14, 14, 18, 3, WOOD); box(13, 2, 5, 4, SILVER); box(12, 3, 1, 2, WHITE);
-    END(B_WOODCUTTER)
-    BEGIN                                   /* Mousing Lodge: tiny cottage & friendly mouse */
-    cottage(1, 3, 12, CREAM, PURPLE, LILAC);
-    disc(15.2f, 15.5f, 2.6f, SILVER); disc(17.2f, 14.5f, 1.8f, SILVER);
-    px(16, 12, PINK); px(15, 12, PINK); px(18, 14, INK); line(12, 17, 9, 16, PINK);
-    END(B_MOUSER)
-    BEGIN                                   /* Stone Digger: neat blocks & pickaxe */
-    box(2, 13, 6, 5, GREY); box(8, 13, 6, 5, SILVER); box(5, 8, 6, 5, SILVER);
-    box(2, 13, 6, 1, SILVER); box(5, 8, 6, 1, WHITE);
-    line(11, 14, 17, 6, DARKWOOD); line(12, 14, 18, 6, WOOD);
-    box(13, 3, 5, 2, SLATE); line(16, 4, 19, 9, SLATE); px(14, 3, WHITE);
-    END(B_QUARRY)
-    BEGIN                                   /* Store Hollow: warm barn & crates */
-    box(2, 9, 16, 9, 0xb84e3f); roof_dome(10, 2, 9.2f, 6.5f, DARKWOOD, WOOD);
-    box(6, 12, 8, 6, INK); box(7, 15, 3, 3, CREAM); box(10, 15, 3, 3, CREAM);
-    box(9, 5, 2, 2, GOLD); lantern_hang(4, 10);
-    END(B_STORE)
-    BEGIN                                   /* Lookout: timber tower & fox pennant */
-    line(6, 17, 8, 7, WOOD); line(13, 17, 11, 7, WOOD);
-    line(7, 13, 12, 10, DARKWOOD); line(7, 10, 12, 13, DARKWOOD);
-    box(5, 6, 10, 2, CREAM); box(5, 3, 1, 3, WOOD); box(14, 3, 1, 3, WOOD);
-    line(9, 0, 9, 6, DARKWOOD); box(10, 0, 5, 3, ORANGE); px(14, 1, GOLD);
-    END(B_LOOKOUT)
-    BEGIN                                   /* Howling Rock: fox silhouette under crescent moon */
-    disc(16, 4, 2.8f, SNOW); disc(14.6f, 3, 2.2f, -1);
-    roof_dome(8, 10, 7.5f, 7.0f, GREY, SILVER);
-    box(5, 7, 5, 3, ORANGE); box(8, 4, 3, 4, ORANGE); fox_ears(9, 1, 1, ORANGE);
-    box(3, 8, 2, 2, CREAM); px(9, 8, WHITE);
-    END(B_HOWL)
-    BEGIN                                   /* Fluff Picker: sack with soft lilac puffs */
-    ell(10, 15, 6.0f, 3.2f, 0xd4be9a); box(6, 10, 8, 2, DARKWOOD);
-    disc(7, 7.5f, 3.2f, WHITE); disc(13, 7.5f, 3.2f, WHITE);
-    disc(10, 4.8f, 3.4f, LILAC); disc(10, 8.2f, 2.8f, CREAM);
-    line(3, 17, 2, 6, GREEN); disc(2, 5, 1.8f, LILAC);
-    END(B_FLUFF)
-    BEGIN                                   /* Weaver: loom with sky-blue cloth */
-    box(3, 3, 2, 15, WOOD); box(15, 3, 2, 15, WOOD); box(3, 3, 14, 2, DARKWOOD);
-    for (int x = 6; x < 15; x += 2) line(x, 5, x, 10, CREAM);
-    box(5, 10, 10, 6, BLUE); box(5, 11, 10, 1, SKY); box(5, 13, 10, 1, GOLD);
-    END(B_WEAVER)
-    BEGIN                                   /* Herbalist: cosy apothecary with cross */
-    cottage(3, 3, 14, SNOW, DARKGREEN, LIME);
-    box(9, 5, 2, 4, WHITE); box(8, 6, 4, 2, WHITE);
-    disc(14, 14, 2.0f, LIME);
-    END(B_HERBALIST)
-    BEGIN                                   /* Berry Press: barrel & glowing drop */
-    box(5, 9, 10, 9, WOOD); box(4, 11, 12, 1, SLATE); box(4, 15, 12, 1, SLATE);
-    box(9, 2, 2, 7, SILVER); box(5, 2, 10, 2, DARKWOOD); box(6, 7, 8, 2, DARKWOOD);
-    disc(17, 16, 2, PURPLE); px(16.5f, 15.5f, LILAC);
-    END(B_PRESS)
-    BEGIN                                   /* Crystal Dig: timber mine & cyan cluster */
-    roof_dome(9, 10, 8.5f, 7.5f, SLATE, GREY);
-    box(5, 10, 9, 8, INK); box(4, 9, 11, 2, WOOD); box(4, 10, 2, 8, WOOD); box(13, 10, 2, 8, WOOD);
-    tri(16, 8, 6, 4, WHITE); box(13, 12, 6, 6, CYAN); box(16, 12, 3, 6, SKY);
-    END(B_CRYSTALDIG)
-    BEGIN                                   /* Lantern Maker: warm glowing lantern */
-    box(8, 0, 4, 2, DARKWOOD); box(5, 2, 10, 3, SLATE);
-    box(6, 5, 8, 10, GOLD); box(8, 7, 4, 6, CREAM);
-    box(5, 5, 1, 10, SLATE); box(14, 5, 1, 10, SLATE); box(5, 15, 10, 3, SLATE);
-    px(2, 6, GOLD); px(17, 6, GOLD); px(1, 10, GOLD); px(18, 10, GOLD);
-    END(B_LANTERN)
-    BEGIN                                   /* Market: striped awning & goods */
-    box(2, 8, 1, 10, DARKWOOD); box(17, 8, 1, 10, DARKWOOD);
-    for (int i = 0; i < 6; i++) {
-        int col = (i % 2) ? CREAM : ORANGE;
-        box(1 + i * 3, 3, 3, 6, col);
-        ell(2.5f + i * 3, 9.2f, 1.5f, 1.2f, col);
+    for (int tier = 0; tier < 3; tier++) {
+        begin(BW, BH); shadow(); burrow(tier); outline();
+        finish(tier ? SP_BURROW1 + tier - 1 : SP_BUILDING + B_BURROW);
     }
-    box(3, 13, 14, 5, WOOD); box(3, 13, 14, 1, TAN);
-    disc(6, 11.5f, 2, GOLD); disc(10, 11.5f, 2, RED); disc(14, 11.5f, 2, GOLD);
-    END(B_MARKET)
-#undef BEGIN
-#undef END
+}
+
+/* the little fox that carries goods, looking right */
+static void carrier(void)
+{
+    begin(24, 20);
+    layer(); ell(5, 11, 4.5f, 3.2f, FUR); ell(2.5f, 9.5f, 2.6f, 2.6f, WHITE); stick();
+    layer(); ell(10, 13, 5.5f, 4, FUR); ell(12, 15, 3, 2, CREAM);
+    box(7, 17, 2, 2, DARKWOOD); box(13, 17, 2, 2, DARKWOOD); stick();
+    ears(16, 6, 4, 5, 5, FUR);
+    layer(); ell(16, 9, 6, 5, FUR); ell(18, 11.5f, 4, 2.6f, WHITE);
+    box(16, 8, 2, 2, INK); px(16, 8, WHITE); box(20, 8, 2, 2, INK); px(20, 8, WHITE);
+    px(21, 11, INK); px(22, 11, INK); px(15, 11, BLUSH); stick();
+    outline(); finish(SP_FOX);
 }
 
 void art_init(void)
@@ -361,11 +603,11 @@ void art_init(void)
     terrain();
     icons();
     buildings();
+    carrier();
 }
 
 void art_quit(void)
 {
-    for (int m = 0; m < 16; m++) tex[SP_ROAD + m] = NULL;
     for (int i = 0; i < 256; i++) {
         if (road_tex[i]) SDL_DestroyTexture(road_tex[i]);
         road_tex[i] = NULL;
@@ -390,15 +632,21 @@ void art_draw(int s, int x, int y, int w, int h)
     art_tint(s, x, y, w, h, (SDL_Color){ 255, 255, 255, 255 }, 0);
 }
 
-void art_draw_road(int mask, int x, int y, int w, int h)
+void art_draw_road(int mask, int x, int y, int w, int h, SDL_Color c)
 {
     SDL_Texture *t = road_tex[(unsigned char)mask];
-    if (!t) {
-        art_draw(SP_ROAD + (mask & 15), x, y, w, h);
-        return;
-    }
+    if (!t) return;
     SDL_Rect dst = { x, y, w, h };
-    SDL_SetTextureColorMod(t, 255, 255, 255);
-    SDL_SetTextureAlphaMod(t, 255);
+    SDL_SetTextureColorMod(t, c.r, c.g, c.b);
+    SDL_SetTextureAlphaMod(t, c.a);
     SDL_RenderCopy(ren, t, NULL, &dst);
+}
+
+/* shrunken pictures (build strip) look better smoothed */
+void art_small(int s, int x, int y, int w, int h)
+{
+    if (s < 0 || s >= SP_COUNT || !tex[s]) return;
+    SDL_SetTextureScaleMode(tex[s], SDL_ScaleModeLinear);
+    art_draw(s, x, y, w, h);
+    SDL_SetTextureScaleMode(tex[s], SDL_ScaleModeNearest);
 }

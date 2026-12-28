@@ -56,6 +56,19 @@ static SDL_Color ground(const Sim *s, int x, int y)
     return c;
 }
 
+/* which of the eight neighbours does the paving flow into? */
+static int road_mask(const Sim *s, int x, int y)
+{
+    static const int off[8][2] = { {0,-1}, {1,0}, {0,1}, {-1,0}, {1,-1}, {1,1}, {-1,1}, {-1,-1} };
+    int m = 0;
+    for (int d = 0; d < 8; d++) {
+        int nx = x + off[d][0], ny = y + off[d][1];
+        if (nx >= 0 && ny >= 0 && nx < MW && ny < MH && (s->road[ny][nx] || sim_at(s, nx, ny) >= 0))
+            m |= 1 << d;
+    }
+    return m;
+}
+
 static void draw_tile(const Sim *s, int x, int y, int px, int py, float clock)
 {
     int t = s->t[y][x], season = sim_season(s);
@@ -63,15 +76,8 @@ static void draw_tile(const Sim *s, int x, int y, int px, int py, float clock)
     bool winter = season == 3;
     gfx_rect(px, py, TS, TS, ground(s, x, y));
     if (s->road[y][x]) {
-        int m = 0;
-        static const int off[4][2] = { {0,-1}, {1,0}, {0,1}, {-1,0} };
-        for (int d = 0; d < 4; d++) {
-            int nx = x + off[d][0], ny = y + off[d][1];
-            if (nx >= 0 && ny >= 0 && nx < MW && ny < MH && (s->road[ny][nx] || sim_at(s, nx, ny) >= 0))
-                m |= 1 << d;
-        }
         SDL_Color c = winter ? (SDL_Color){ 215, 225, 245, 255 } : (SDL_Color){ 255, 255, 255, 255 };
-        art_tint(SP_ROAD + m, px, py, TS, TS, c, 0);
+        art_draw_road(road_mask(s, x, y), px, py, TS, TS, c);
         return;
     }
     switch (t) {
@@ -108,14 +114,14 @@ static int building_sprite(int kind, int tier)
 
 static void draw_building(const Building *b, int px, int py, float clock)
 {
-    art_draw(building_sprite(b->kind, b->tier), px, py, TS * 2, TS * 2);
+    art_draw(building_sprite(b->kind, b->tier), px - 4, py - 16, 48, 56);
     int bob = (int)(sinf(clock * 4) * 2), icon = -1;
     if (b->status == ST_NO_ROAD && b->kind != B_LOOKOUT && b->kind != B_HOWL) icon = SP_NOROAD;
     else if (b->status == ST_NO_INPUT || b->status == ST_NO_LAND || b->status == ST_NO_WORKERS) icon = SP_ALERT;
     else if (b->status == ST_WINTER) icon = SP_SLEEP;
-    if (icon >= 0) art_draw(icon, px + TS - 10, py - 16 + bob, 20, 20);
+    if (icon >= 0) art_draw(icon, px + TS - 10, py - 30 + bob, 20, 20);
     else if (b->status == ST_FULL && DEF[b->kind].out != G_NONE)
-        art_draw(SP_ICON + DEF[b->kind].out, px + TS - 10, py - 14 + bob, 20, 20);
+        art_draw(SP_ICON + DEF[b->kind].out, px + TS - 10, py - 28 + bob, 20, 20);
 }
 
 static void draw_minimap(const Sim *s, const Cursor *cur, int n, SDL_Rect dst)
@@ -218,8 +224,8 @@ static void draw_strip(const Sim *s, const Cursor *c, int w, int y)
             gfx_rect(x + 2, y + 2, 24, 24, (SDL_Color){ 62, 54, 76, 255 });
         }
         if (k < 0) gfx_text(x + 9, y + 4, "?", WHITE, 1);        /* look */
-        else if (k == B_ROAD) art_draw(SP_ROAD + 15, x + 4, y + 4, 20, 20);
-        else art_draw(SP_BUILDING + k, x + 4, y + 4, 20, 20);
+        else if (k == B_ROAD) art_draw_road(2 | 8, x + 4, y + 4, 20, 20, (SDL_Color){ 255, 255, 255, 255 });
+        else art_small(SP_BUILDING + k, x + 2, y, 24, 28);
     }
 }
 
@@ -270,7 +276,7 @@ static void draw_market(const Sim *s, const Cursor *c, int w, int h)
     char t[64];
     gfx_rect(x - 2, y - 2, bw + 4, bh + 4, GOLD);
     gfx_rect(x, y, bw, bh, (SDL_Color){ 16, 13, 24, 250 });
-    art_draw(SP_BUILDING + B_MARKET, x + 8, y + 2, 40, 40);
+    art_small(SP_BUILDING + B_MARKET, x + 8, y + 2, 36, 42);
     gfx_text(x + 56, y + 6, "MARKET", GOLD, 1);
     gfx_text(x + 56, y + 24, "good       price  stock  sell above", DIM, 1);
     for (int g = 0; g < G_COUNT; g++) {
@@ -334,11 +340,12 @@ static void draw_view(const Sim *s, Cursor *cur, int n, int idx, SDL_Rect v, flo
             }
     }
 
-    for (int i = 0; i < MAX_B; i++) {
-        const Building *b = &s->b[i];
-        int px = b->x * TS - ox, py = b->y * TS - oy;
-        if (b->used && px > -60 && py > -60 && px < v.w && py < v.h) draw_building(b, px, py, clock);
-    }
+    for (int y = y0 > 1 ? y0 - 1 : 0; y <= y1 + 1 && y < MH; y++)    /* back to front */
+        for (int x = x0 > 1 ? x0 - 1 : 0; x <= x1; x++) {
+            int i = sim_at(s, x, y);
+            if (i >= 0 && s->b[i].x == x && s->b[i].y == y)
+                draw_building(&s->b[i], x * TS - ox, y * TS - oy, clock);
+        }
     for (int i = 0; i < MAX_WALK; i++) {                    /* carriers */
         const Walker *w = &s->w[i];
         if (!w->used) continue;
@@ -368,8 +375,8 @@ static void draw_view(const Sim *s, Cursor *cur, int n, int idx, SDL_Rect v, flo
             g.a = 80;
             gfx_rect(px, py, TS * size, TS * size, g);
             SDL_Color ghost = { 255, 255, 255, 170 };
-            if (o->sel == B_ROAD) art_tint(SP_ROAD + 0, px, py, TS, TS, ghost, 0);
-            else art_tint(SP_BUILDING + o->sel, px, py, TS * 2, TS * 2, ghost, 0);
+            if (o->sel == B_ROAD) art_draw_road(road_mask(s, o->x, o->y), px, py, TS, TS, ghost);
+            else art_tint(SP_BUILDING + o->sel, px - 4, py - 16, 48, 56, ghost, 0);
         }
         int pad = 2 + (int)(sinf(clock * 6) * 1.5f), side = TS * size;
         for (int k = 0; k < 4; k++) {

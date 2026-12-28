@@ -37,6 +37,9 @@ Game speed (1x to 3x) is in the pause menu.
 
 ## Roads and market
 
+Road tiles melt into one surface: two roads side by side become a broad street,
+a block of tiles becomes a paved square.
+
 Every building needs a road to the Great Den or a Store Hollow. Choose *Road*
 and hold the build button while moving to draw it.
 

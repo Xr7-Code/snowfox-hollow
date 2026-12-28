@@ -243,14 +243,8 @@ static void player_turn(int i, float dt, const Mouse *mouse)
         c->camy = (float)c->y;
         audio_sfx(SFX_MOVE, 0);
     }
-    if (a.dx || a.dy) {
-        /* "up" is up on the screen: on the diamond grid that is two directions */
-        float du = (float)SDL_clamp(a.dx + a.dy, -1, 1), dv = (float)SDL_clamp(a.dy - a.dx, -1, 1);
-        if (du != 0 && dv != 0) {                /* take them in turns */
-            if (c->zig) du = 0;
-            else dv = 0;
-            c->zig = !c->zig;
-        }
+    if (a.dx || a.dy) {                     /* along the grid, as the view is turned */
+        float du = (float)a.dx, dv = (float)a.dy;
         turn_vec(4 - c->rot, &du, &dv);
         c->x = SDL_clamp(c->x + (int)du, 0, MW - size);
         c->y = SDL_clamp(c->y + (int)dv, 0, MH - size);
@@ -410,8 +404,10 @@ static void draw_help(void)
         "Winter: bushes and herbs sleep, so keep a stock and mousers.",
         "A full burrow near a Howling Rock, with blankets, becomes SETTLERS.",
         "Settlers with remedy, juice and lanterns become ELDERS.",
+        "Every further building of a kind costs more. Old, supplied homes grow finer.",
         "",
-                "              Controller      Keyboard 1     Keyboard 2     Mouse (P1)",
+                "Up moves along the grid to the upper right, right to the lower right.",
+        "              Controller      Keyboard 1     Keyboard 2     Mouse (P1)",
         "Turn view     R-stick/Select  F / G          ; / '",
         "Cursor        stick / d-pad   W A S D        arrows         move",
         "Build         A (drag: road)  Space          R-Ctrl         left",
@@ -423,7 +419,7 @@ static void draw_help(void)
     draw_snow();
     gfx_center(60, "HOW TO PLAY", ICE, 3);
     for (int i = 0; i < (int)(sizeof line / sizeof *line); i++)
-        gfx_text(200, 112 + i * 27, line[i], strstr(line[i], "Keyboard 1") ? GOLD : WHITE, 1);
+        gfx_text(200, 104 + i * 26, line[i], strstr(line[i], "Keyboard 1") ? GOLD : WHITE, 1);
     gfx_center(670, "press any button", DIM, 1);
 }
 
@@ -649,8 +645,19 @@ static int selftest(void)
     sim.stock[G_WOOD] = 77;
     if (!sim_build(&sim, B_BURROW, sim.start_x + 3, sim.start_y)) { puts("cannot build"); bad++; }
     if (!sim_save(&sim, tmp) || !sim_load(&copy, tmp) || copy.residents != 6 ||
-        (int)copy.stock[G_WOOD] != 71 || sim_at(&copy, sim.start_x + 3, sim.start_y) < 0 ||
+        (int)copy.stock[G_WOOD] != 67 || sim_at(&copy, sim.start_x + 3, sim.start_y) < 0 ||
         !copy.road[sim.start_y + 2][sim.start_x]) { puts("save/load broken"); bad++; }
+    int house = sim_at(&sim, sim.start_x + 3, sim.start_y);
+    sim.b[house].level = 2;
+    sim.b[house].age = 33;
+    if (!sim_save(&sim, tmp) || !sim_load(&copy, tmp) ||
+        copy.b[sim_at(&copy, sim.start_x + 3, sim.start_y)].level != 2) { puts("level not saved"); bad++; }
+    int w1, w2, st, sh;
+    sim_cost(&sim, B_BURROW, &w2, &st, &sh);
+    sim.b[house].used = false;
+    sim_cost(&sim, B_BURROW, &w1, &st, &sh);
+    if (w2 <= w1) { puts("price does not rise"); bad++; }
+    remove(tmp);
     FILE *old = fopen(tmp, "w");                 /* 0.3 save: 2x2 market beside a burrow */
     if (old) {
         sim_new(&sim, 42);

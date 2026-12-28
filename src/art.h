@@ -12,6 +12,8 @@ enum {
     SP_ROCK, SP_MOUNTAIN, SP_PEAK, SP_CRYSTAL,
     SP_TUFT, SP_FLOWER,
     SP_BRIDGE_U, SP_BRIDGE_V, SP_PUFF,
+    SP_YARD2, SP_YARD3,          /* paving of grand homes, 2x2 and 3x3 */
+    SP_COSY2, SP_COSY3, SP_GRAND2, SP_GRAND3,          /* decorations */
     SP_TILE,                 /* white ground diamond, tinted when drawn */
     SP_ICON,
     SP_ICON_END = SP_ICON + G_COUNT - 1,

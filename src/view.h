@@ -14,7 +14,6 @@ typedef struct {
     float note_t;
     SDL_Rect area;           /* where the view was drawn  */
     int rot;                 /* camera turned by 90 deg steps */
-    int zig;                 /* alternates straight moves */
     bool drag;               /* drawing a road from (ax, ay) */
     int ax, ay;
 } Cursor;

@@ -776,6 +776,72 @@ static void market(void)
     lantern_hang((int)IX(.04f, .96f) + 6, (int)IY(.04f, .96f, 18));
 }
 
+/* a flower bed, a fence post, a bunting pole */
+static void bed(float u, float v)
+{
+    int x = (int)IX(u, v), y = (int)IY(u, v, 0);
+    layer(); ell((float)x, y - 1.0f, 6, 3, 0x6a452c); stick();
+    flowers(x - 4, y - 4, 3);
+}
+static void post(float u, float v, int h)
+{
+    int x = (int)IX(u, v), y = (int)IY(u, v, 0);
+    layer(); box(x - 1, y - h, 3, h, WOOD); box(x - 1, y - h, 3, 2, TAN); stick();
+}
+/* what long, comfortable years add around a home */
+static void yard_stones(void)                  /* a paved terrace along the front */
+{
+    floor_patch(0.84f, 0.02f, 0.99f, 0.99f, 0xc9c3b4);
+    floor_patch(0.02f, 0.84f, 0.99f, 0.99f, 0xc9c3b4);
+    for (int i = 1; i < 13; i++) {
+        float t = i / 13.0f;
+        box((int)IX(t, 0.915f) - 1, (int)IY(t, 0.915f, 0), 3, 1, 0x8f897e);
+        box((int)IX(0.915f, t) - 1, (int)IY(0.915f, t, 0), 3, 1, 0x8f897e);
+    }
+}
+static void cosy(void)
+{
+    for (int i = 0; i < 4; i++) {                       /* a little fence */
+        post(0.97f, 0.08f + i * 0.13f, 8);
+        if (i) line((int)IX(.97f, .08f + (i - 1) * .13f), (int)IY(.97f, .08f + (i - 1) * .13f, 5),
+                    (int)IX(.97f, .08f + i * .13f), (int)IY(.97f, .08f + i * .13f, 5), TAN);
+    }
+    bed(0.14f, 0.92f);
+    bed(0.6f, 0.95f);
+    post(0.96f, 0.62f, 14);
+    int x = (int)IX(0.96f, 0.62f), y = (int)IY(0.96f, 0.62f, 18);
+    layer(); disc((float)x, (float)y, 3.4f, GOLD); px(x - 1, y - 1, WHITE); box(x - 2, y - 5, 5, 2, BRICK); stick();
+}
+static void grand(void)
+{
+    cosy();
+    bed(0.93f, 0.8f);
+    post(0.06f, 0.96f, 38);
+    post(0.96f, 0.06f, 38);
+    int x0 = (int)IX(0.06f, 0.96f), x1 = (int)IX(0.96f, 0.06f), y0 = (int)IY(0.06f, 0.96f, 37);
+    int flags = (x1 - x0) / 8, px0 = x0, py0 = y0;
+    for (int i = 1; i <= flags; i++) {                  /* one long string of pennants */
+        float t = (float)i / flags;
+        int x = x0 + (int)((x1 - x0) * t), y = y0 + (int)(sinf(t * 3.14159f) * 7);
+        line(px0, py0, x, y, DARKWOOD);
+        if (i < flags) {
+            int c = i % 3 == 0 ? GOLD : i % 3 == 1 ? RED : SKY;
+            box(x - 2, y + 1, 5, 2, c); box(x - 1, y + 3, 3, 2, c); px(x, y + 5, c);
+        }
+        px0 = x;
+        py0 = y;
+    }
+}
+static void growth(void)
+{
+    for (int big = 0; big < 2; big++) {
+        int w = big ? 120 : 80, h = big ? 112 : 96;
+        begin(w, h); yard_stones(); finish(SP_YARD2 + big);       /* goes over the lawn */
+        begin(w, h); cosy(); outline(); finish(SP_COSY2 + big);
+        begin(w, h); grand(); outline(); finish(SP_GRAND2 + big);
+    }
+}
+
 static void buildings(void)
 {
     static const struct { int kind; void (*paint)(void); } all[] = {
@@ -813,6 +879,7 @@ void art_init(void)
     terrain();
     icons();
     buildings();
+    growth();
     carrier();
 }
 

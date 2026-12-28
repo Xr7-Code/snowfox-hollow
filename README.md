@@ -40,8 +40,8 @@ Game speed (1x to 3x) is in the pause menu.
 
 ## View
 
-The valley is drawn isometrically. The cursor moves as you push: up is up on
-screen. Every player can turn their own view.
+The valley is drawn isometrically. The cursor follows the grid: up moves to the
+upper right, right to the lower right. Every player can turn their own view.
 
 ## Roads and market
 
@@ -59,6 +59,17 @@ each good how much to keep; the rest is sold automatically.
 
 Old saves still load, but they have no rivers and part of the mountains is now
 meadow. Start a new hollow to get the new landscape.
+
+## Prices and growth
+
+Every further building of the same kind costs more than the one before, so plan
+what you really need. The price is shown while you choose.
+
+Burrows and workshops that are fed, staffed and connected for a few minutes turn
+*cosy*, and later *grand* - with flower beds, a fence, a paved terrace and
+pennants. They pay for it from spare wood and stone (grand ones also want
+blankets or juice) and then earn or produce more. Look at one to see what is
+still missing.
 
 ## Production chains
 

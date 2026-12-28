@@ -220,7 +220,10 @@ static void draw_building(const Building *b, int px, int py, float clock)
     int sprite = building_sprite(b->kind, b->tier), size = sim_size(b->kind), w, h;
     art_size(sprite, &w, &h);
     int top = py + size * HH * 2 - h;
+    int big = size == 3;
     art_draw(sprite, px - w / 2, top, w, h);
+    if (b->level == 2) art_draw(big ? SP_YARD3 : SP_YARD2, px - w / 2, top, w, h);
+    if (b->level) art_draw((big ? SP_COSY3 : SP_COSY2) + (b->level - 1) * 2, px - w / 2, top, w, h);
     static const int flue[][3] = {   /* kind, chimney in the picture */
         { B_DEN, 58, 28 }, { B_WOODCUTTER, 47, 40 }, { B_MOUSER, 52, 42 }, { B_STORE, 52, 36 },
         { B_FLUFF, 47, 41 }, { B_WEAVER, 45, 40 }, { B_HERBALIST, 48, 39 }, { B_PRESS, 45, 41 },
@@ -295,7 +298,7 @@ static const char *status_text(int st)
 }
 
 /* the line that explains what is under the cursor */
-static void describe(const Sim *s, const Cursor *c, char *out, int n)
+static void describe_thing(const Sim *s, const Cursor *c, char *out, int n)
 {
     static const char *terrain[] = { "Meadow", "Forest", "Berry bushes", "Thistles", "Herbs",
                                      "Rocks", "Mountain", "Snow peak", "Crystals", "River" };
@@ -326,6 +329,32 @@ static void describe(const Sim *s, const Cursor *c, char *out, int n)
         snprintf(out, (size_t)n, "%s: %s  %d%%", DEF[b->kind].name, status_text(b->status), (int)(b->eff * 100));
     else
         snprintf(out, (size_t)n, "%s: %s", DEF[b->kind].name, DEF[b->kind].help);
+}
+
+static void describe(const Sim *s, const Cursor *c, char *out, int n)
+{
+    describe_thing(s, c, out, n);
+    int i = s->seen[c->y][c->x] ? sim_at(s, c->x, c->y) : -1;
+    if (i < 0 || !sim_grows(s->b[i].kind) || !s->b[i].linked) return;
+    const Building *b = &s->b[i];
+    static const char *name[] = { "new", "cosy", "grand" };
+    char next[64] = "";
+    if (b->level < 2) {
+        Growth g = sim_growth(b);
+        if (b->age < g.seconds)
+            snprintf(next, sizeof next, ", %s in %d min", name[b->level + 1], (int)(g.seconds - b->age) / 60 + 1);
+        else if (g.extra == G_NONE)
+            snprintf(next, sizeof next, ", needs spare %d wood %d stone", g.wood * 2, g.stone * 2);
+        else
+            snprintf(next, sizeof next, ", needs %d %s, spare wood+stone", g.count, GOOD_NAME[g.extra]);
+    }
+    char head[110];                              /* short: name, level, next step */
+    snprintf(head, sizeof head, "%s (%s%s)", b->kind == B_BURROW ? "Burrow" : DEF[b->kind].name, name[b->level], next);
+    size_t used = strlen(out);
+    char rest[160];
+    char *colon = strchr(out, ':');
+    snprintf(rest, sizeof rest, "%s", b->kind == B_BURROW ? out : colon && used ? colon + 1 : "");
+    snprintf(out, (size_t)n, "%.70s  %.80s", head, rest);
 }
 
 /* the build strip: pictures of everything you can place */
@@ -376,10 +405,12 @@ static void draw_bar(const Sim *s, const Cursor *c, int idx, int w, int y)
         const Def *d = &DEF[c->sel];
         char cost[48] = "";
         int len = 0;
-        if (d->wood) len += snprintf(cost + len, sizeof cost - (size_t)len, " %d wood", d->wood);
-        if (d->stone) len += snprintf(cost + len, sizeof cost - (size_t)len, " %d stone", d->stone);
-        if (d->shinies) snprintf(cost + len, sizeof cost - (size_t)len, " %d shinies", d->shinies);
-        if (c->sel == B_ROAD) snprintf(cost, sizeof cost, " 1 wood = 4 tiles, bridge 1");
+        int wood, stone, shinies;
+        sim_cost(s, (Kind)c->sel, &wood, &stone, &shinies);
+        if (wood) len += snprintf(cost + len, sizeof cost - (size_t)len, " %d wood", wood);
+        if (stone) len += snprintf(cost + len, sizeof cost - (size_t)len, " %d stone", stone);
+        if (shinies) snprintf(cost + len, sizeof cost - (size_t)len, " %d shinies", shinies);
+        if (c->sel == B_ROAD) snprintf(cost, sizeof cost, " 1 wood = 2 tiles, bridge 3");
         if (c->sel == B_ROAD && c->drag) {
             int x, y;
             snprintf(cost, sizeof cost, " %d tiles - release to build", road_line(c->ax, c->ay, c->x, c->y, 0, &x, &y));

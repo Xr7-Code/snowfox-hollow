@@ -46,6 +46,8 @@ typedef struct {
     bool linked;             /* road to the Den or a Store */
     int door;                /* road tile the carriers leave from, -1 none */
     int pending;             /* goods waiting for a carrier */
+    int level;               /* 0 new, 1 cosy, 2 grand  */
+    float age;               /* seconds of good life    */
 } Building;
 
 enum { ST_OK, ST_NO_LAND, ST_NO_INPUT, ST_FULL, ST_WINTER, ST_NO_WORKERS, ST_NO_ROAD };
@@ -76,7 +78,12 @@ void sim_step(Sim *s, float dt);
 const char *sim_check(const Sim *s, Kind k, int x, int y);
 bool sim_build(Sim *s, Kind k, int x, int y);
 bool sim_demolish(Sim *s, int x, int y);
-int sim_size(Kind k);                          /* footprint side in tiles */
+int sim_size(Kind k);
+void sim_cost(const Sim *s, Kind k, int *wood, int *stone, int *shinies);
+bool sim_grows(Kind k);                        /* can this building level up? */
+/* what it still takes to reach the next level */
+typedef struct { int seconds, wood, stone; Good extra; int count; } Growth;
+Growth sim_growth(const Building *b);                          /* footprint side in tiles */
 int sim_at(const Sim *s, int x, int y);        /* building index or -1 */
 int sim_yield_tiles(const Sim *s, Kind k, int x, int y);
 int sim_cap(const Sim *s);

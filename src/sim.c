@@ -8,31 +8,43 @@
 /*      name             art                 help                                     wood stone shin unl claim sight out        in       in2      needs      reach full period */
 const Def DEF[B_COUNT] = {
   { "Great Den",     {"/^^\\", "[()]"}, "heart of your hollow",                        0, 0,  0,  0, 14, 19, G_NONE,    G_NONE,  G_NONE,  T_GRASS,    0, 0, 0 },
-  { "Burrow",        {" /\\ ", "(())"}, "home for foxes, pays shinies",                 6, 0,  0,  0,  0,  5, G_NONE,    G_NONE,  G_NONE,  T_GRASS,    0, 0, 0 },
-  { "Berry Farm",    {"", ""}, "grows its own berries, rests in winter",           10, 0,  0,  0,  0,  6, G_FOOD,    G_NONE,  G_NONE,  T_BERRY,    0, 0, 5 },
-  { "Woodcutter",    {" /|\\", "[=_]"}, "wood from forest, replants what it cuts",      5, 0,  0,  0,  0,  6, G_WOOD,    G_NONE,  G_NONE,  T_FOREST,   6, 8, 5 },
-  { "Mousing Lodge", {"..^ ", "[m_]"}, "food from open meadow, all year",             10, 0,  0,  0,  0,  6, G_FOOD,    G_NONE,  G_NONE,  T_GRASS,    5, 40, 6 },
-  { "Stone Digger",  {"oOo ", "[_>]"}, "stone from the mountain beside it",           10, 0,  0,  0,  0,  6, G_STONE,   G_NONE,  G_NONE,  T_MOUNTAIN, 4, 3, 7 },
-  { "Store Hollow",  {"====", "[##]"}, "claims new land, more storage",               12, 4,  0,  0, 11, 15, G_NONE,    G_NONE,  G_NONE,  T_GRASS,    0, 0, 0 },
-  { "Lookout",       {" |> ", " ][ "}, "reveals the wild far around",                  8, 2,  0,  0,  0, 26, G_NONE,    G_NONE,  G_NONE,  T_GRASS,    0, 0, 0 },
-  { "Howling Rock",  {" (o)", "/##\\"}, "Settlers want one nearby",                   10, 12, 20, 12,  0,  8, G_NONE,    G_NONE,  G_NONE,  T_GRASS,    0, 0, 0 },
-  { "Fluff Picker",  {"*.* ", "[__]"}, "fluff from thistles, not in winter",          10, 2,  10, 12,  0,  6, G_FLUFF,   G_NONE,  G_NONE,  T_THISTLE,  5, 5, 7 },
-  { "Weaver",        {"#=# ", "[%%]"}, "fluff into blankets",                         12, 6,  20, 12,  0,  5, G_BLANKET, G_FLUFF, G_NONE,  T_GRASS,    0, 0, 9 },
-  { "Herbalist",     {"\"+\" ", "[__]"}, "remedies from herbs, not in winter",        12, 8,  40, 35,  0,  6, G_REMEDY,  G_NONE,  G_NONE,  T_HERB,     5, 4, 10 },
-  { "Berry Press",   {" () ", "[==]"}, "food into berry juice",                       14, 10, 40, 35,  0,  5, G_JUICE,   G_FOOD,  G_NONE,  T_GRASS,    0, 0, 10 },
-  { "Crystal Dig",   {"<>  ", "[_<]"}, "crystals from the mountains",                 15, 12, 60, 35,  0,  6, G_CRYSTAL, G_NONE,  G_NONE,  T_CRYSTAL,  4, 2, 10 },
-  { "Lantern Maker", {" *  ", "[{}]"}, "crystal and wood into lanterns",              15, 15, 80, 35,  0,  5, G_LANTERN, G_CRYSTAL, G_WOOD, T_GRASS,   0, 0, 12 },
-  { "Market",        {"", ""}, "sells goods for shinies",                             14, 4,  0,  0,  0,  6, G_NONE,    G_NONE,  G_NONE,  T_GRASS,    0, 0, 2 },
+  { "Burrow",        {" /\\ ", "(())"}, "home for foxes, pays shinies",                 10, 0, 0,  0,  0,  5, G_NONE,    G_NONE,  G_NONE,  T_GRASS,    0, 0, 0 },
+  { "Berry Farm",    {"", ""}, "grows its own berries, rests in winter",           18, 4, 0,  0,  0,  6, G_FOOD,    G_NONE,  G_NONE,  T_BERRY,    0, 0, 8 },
+  { "Woodcutter",    {" /|\\", "[=_]"}, "wood from forest, replants what it cuts",      8, 0, 0,  0,  0,  6, G_WOOD,    G_NONE,  G_NONE,  T_FOREST,   6, 8, 7 },
+  { "Mousing Lodge", {"..^ ", "[m_]"}, "food from open meadow, all year",             16, 4, 0,  0,  0,  6, G_FOOD,    G_NONE,  G_NONE,  T_GRASS,    5, 40, 8 },
+  { "Stone Digger",  {"oOo ", "[_>]"}, "stone from the mountain beside it",           14, 0, 0,  0,  0,  6, G_STONE,   G_NONE,  G_NONE,  T_MOUNTAIN, 4, 3, 10 },
+  { "Store Hollow",  {"====", "[##]"}, "claims new land, more storage",               24, 14, 0,  0, 11, 15, G_NONE,    G_NONE,  G_NONE,  T_GRASS,    0, 0, 0 },
+  { "Lookout",       {" |> ", " ][ "}, "reveals the wild far around",                  14, 6, 0,  0,  0, 26, G_NONE,    G_NONE,  G_NONE,  T_GRASS,    0, 0, 0 },
+  { "Howling Rock",  {" (o)", "/##\\"}, "Settlers want one nearby",                   20, 30, 50, 12,  0,  8, G_NONE,    G_NONE,  G_NONE,  T_GRASS,    0, 0, 0 },
+  { "Fluff Picker",  {"*.* ", "[__]"}, "fluff from thistles, not in winter",          20, 8, 30, 12,  0,  6, G_FLUFF,   G_NONE,  G_NONE,  T_THISTLE,  5, 5, 10 },
+  { "Weaver",        {"#=# ", "[%%]"}, "fluff into blankets",                         24, 16, 50, 12,  0,  5, G_BLANKET, G_FLUFF, G_NONE,  T_GRASS,    0, 0, 12 },
+  { "Herbalist",     {"\"+\" ", "[__]"}, "remedies from herbs, not in winter",        24, 20, 100, 35,  0,  6, G_REMEDY,  G_NONE,  G_NONE,  T_HERB,     5, 4, 13 },
+  { "Berry Press",   {" () ", "[==]"}, "food into berry juice",                       28, 24, 100, 35,  0,  5, G_JUICE,   G_FOOD,  G_NONE,  T_GRASS,    0, 0, 13 },
+  { "Crystal Dig",   {"<>  ", "[_<]"}, "crystals from the mountains",                 30, 30, 150, 35,  0,  6, G_CRYSTAL, G_NONE,  G_NONE,  T_CRYSTAL,  4, 2, 14 },
+  { "Lantern Maker", {" *  ", "[{}]"}, "crystal and wood into lanterns",              30, 30, 200, 35,  0,  5, G_LANTERN, G_CRYSTAL, G_WOOD, T_GRASS,   0, 0, 16 },
+  { "Market",        {"", ""}, "sells goods for shinies",                             24, 10, 0,  0,  0,  6, G_NONE,    G_NONE,  G_NONE,  T_GRASS,    0, 0, 2 },
   { "Road",          {"", ""}, "carriers only walk on roads",                          0, 0,  0,  0,  0,  3, G_NONE,    G_NONE,  G_NONE,  T_GRASS,    0, 0, 0 },
 };
 const char *const GOOD_NAME[G_COUNT] = { "wood", "stone", "food", "fluff", "blankets", "remedy", "juice", "crystal", "lanterns" };
 
-#define ROAD_COST 0.25f
-#define BRIDGE_COST 1.0f
+#define ROAD_COST 0.5f
+#define BRIDGE_COST 3.0f
 int sim_price(Good g)
 {
     static const int price[G_COUNT] = { 1, 2, 1, 2, 5, 8, 6, 8, 20 };
     return price[g];
+}
+
+/* what the next building of this kind costs: each one you own raises the price */
+void sim_cost(const Sim *s, Kind k, int *wood, int *stone, int *shinies)
+{
+    int have = 0;
+    for (int i = 0; i < MAX_B; i++) have += s->b[i].used && s->b[i].kind == k;
+    float more = 1 + have * (k == B_BURROW ? 0.1f : 0.3f);
+    int w = (int)(DEF[k].wood * more), st = (int)(DEF[k].stone * more), sh = (int)(DEF[k].shinies * more);
+    *wood = w > 70 ? 70 : w;                    /* must still fit into storage */
+    *stone = st > 70 ? 70 : st;
+    *shinies = sh > 600 ? 600 : sh;
 }
 
 /* ── messages ─────────────────────────────────────────────── */
@@ -307,9 +319,11 @@ const char *sim_check(const Sim *s, Kind k, int x, int y)
             if (sim_at(s, x + i, y + j) >= 0) return "occupied";
             if (s->road[y + j][x + i]) return "a road is in the way";
         }
-    if (s->stock[G_WOOD] < d->wood) return "not enough wood";
-    if (s->stock[G_STONE] < d->stone) return "not enough stone";
-    if (s->shinies < d->shinies) return "not enough shinies";
+    int wood, stone, shinies;
+    sim_cost(s, k, &wood, &stone, &shinies);
+    if (s->stock[G_WOOD] < wood) return "not enough wood";
+    if (s->stock[G_STONE] < stone) return "not enough stone";
+    if (s->shinies < shinies) return "not enough shinies";
     if (d->reach && sim_yield_tiles(s, k, x, y) == 0) return "nothing to work on nearby";
     return NULL;
 }
@@ -344,10 +358,12 @@ bool sim_build(Sim *s, Kind k, int x, int y)
         network(s);
         return true;
     }
+    int wood, stone, shinies;
+    sim_cost(s, k, &wood, &stone, &shinies);          /* before it counts itself */
     if (sim_check(s, k, x, y) || !place(s, k, x, y)) return false;
-    s->stock[G_WOOD] -= DEF[k].wood;
-    s->stock[G_STONE] -= DEF[k].stone;
-    s->shinies -= DEF[k].shinies;
+    s->stock[G_WOOD] -= wood;
+    s->stock[G_STONE] -= stone;
+    s->shinies -= shinies;
     return true;
 }
 
@@ -372,10 +388,10 @@ static void start(Sim *s, unsigned seed, bool with_rivers)
     memset(s, 0, sizeof *s);
     s->seed = seed ? seed : 1;
     generate(s, with_rivers);
-    s->stock[G_WOOD] = 40;
-    s->stock[G_STONE] = 8;
+    s->stock[G_WOOD] = 30;
+    s->stock[G_STONE] = 4;
     s->stock[G_FOOD] = 30;
-    s->shinies = 20;
+    s->shinies = 10;
     for (int i = 0; i < G_COUNT; i++) s->keep[i] = KEEP_OFF;
     place(s, B_DEN, s->start_x, s->start_y);
     for (int x = -2; x <= 3; x++) lay(s, s->start_x + x, s->start_y + 2);   /* first path */
@@ -520,6 +536,31 @@ static void trade(Sim *s, Building *b, float dt)
     }
 }
 
+bool sim_grows(Kind k) { return k == B_BURROW || (k != B_ROAD && DEF[k].out != G_NONE); }
+
+Growth sim_growth(const Building *b)
+{
+    if (b->level == 0) return (Growth){ 240, 8, 6, G_NONE, 0 };
+    return (Growth){ 720, 14, 12, b->kind == B_BURROW ? G_BLANKET : G_JUICE, 3 };
+}
+
+/* a building that has lived well for long improves itself - from surplus only,
+ * so the foxes never take what you are saving up */
+static void mature(Sim *s, Building *b, float dt)
+{
+    if (b->level >= 2) return;
+    Growth g = sim_growth(b);
+    if (b->age < g.seconds) { b->age += dt; return; }
+    if (s->stock[G_WOOD] < g.wood * 2 || s->stock[G_STONE] < g.stone * 2) return;
+    if (g.extra != G_NONE && s->stock[g.extra] < g.count) return;
+    s->stock[G_WOOD] -= g.wood;
+    s->stock[G_STONE] -= g.stone;
+    if (g.extra != G_NONE) s->stock[g.extra] -= g.count;
+    b->level++;
+    b->age = 0;
+    tell(EV_UPGRADE, b->level == 1 ? "A den has grown cosy" : "A den has grown grand");
+}
+
 /* one burrow: eat, grow, pay, move up */
 static void burrow(Sim *s, Building *b, float dt)
 {
@@ -535,7 +576,8 @@ static void burrow(Sim *s, Building *b, float dt)
     }
     int cap = b->tier == 0 ? 3 : b->tier == 1 ? 6 : 10;
     static const float pay[] = { 0.6f, 1.2f, 2.4f };
-    s->shinies += n * pay[b->tier] * minutes * (fed && comfy && noble ? 1.0f : 0.4f);
+    s->shinies += n * pay[b->tier] * minutes * (fed && comfy && noble ? 1.0f : 0.4f) * (1 + 0.25f * b->level);
+    if (fed && comfy) mature(s, b, dt);
 
     /* can this burrow move up? */
     bool wants = false;
@@ -581,8 +623,8 @@ static void workshop(Sim *s, Building *b, float staff, float dt)
     float land = 1;
     if (d->reach) {
         land = fminf(1, (float)sim_yield_tiles(s, b->kind, b->x, b->y) / d->full);
-        /* woodcutters replant: slower without forest, but never used up */
-        if (b->kind == B_WOODCUTTER && land < 0.4f) land = 0.4f;
+        /* gatherers replant: slower without wild plants, but never used up */
+        if ((b->kind == B_WOODCUTTER || b->kind == B_FLUFF || b->kind == B_HERBALIST) && land < 0.4f) land = 0.4f;
         if (land <= 0) { b->status = ST_NO_LAND; return; }
     }
     if (s->stock[d->out] >= sim_cap(s)) { b->status = ST_FULL; return; }
@@ -591,7 +633,8 @@ static void workshop(Sim *s, Building *b, float staff, float dt)
     if (d->in2 != G_NONE && s->stock[d->in2] < 1) { b->status = ST_NO_INPUT; return; }
     if (staff < 0.5f) b->status = ST_NO_WORKERS;
     b->eff = land * staff;
-    b->timer += dt * b->eff;
+    if (staff >= 0.5f) mature(s, b, dt);
+    b->timer += dt * b->eff * (1 + 0.2f * b->level);      /* old hands are quicker */
     if (b->timer >= d->period) {
         b->timer -= d->period;
         if (d->in != G_NONE) take(s, d->in, 1);
@@ -633,7 +676,7 @@ void sim_step(Sim *s, float dt)
     }
     /* the founders tax nothing but forage a little, so nobody gets stuck */
     if (s->stock[G_FOOD] < 10) s->stock[G_FOOD] += dt / 6;
-    if (s->stock[G_WOOD] < 8) s->stock[G_WOOD] += dt / 10;
+    if (s->stock[G_WOOD] < 14) s->stock[G_WOOD] += dt / 12;
 
     walk(s, dt);
     static const int unlock[] = { 12, 35 };
@@ -642,9 +685,9 @@ void sim_step(Sim *s, float dt)
             tell(EV_UNLOCK, "New buildings unlocked!");
     while (s->goal < SIM_GOALS && goal_done(s, s->goal)) {
         s->goal++;
-        s->shinies += 15;
-        s->stock[G_WOOD] += 8;
-        tell(EV_GOAL, "Goal reached!  +15 shinies, +8 wood");
+        s->shinies += 8;
+        s->stock[G_WOOD] += 4;
+        tell(EV_GOAL, "Goal reached!  +8 shinies, +4 wood");
     }
 }
 
@@ -655,18 +698,18 @@ bool sim_save(const Sim *s, const char *path)
     snprintf(tmp, sizeof tmp, "%s.tmp", path);
     FILE *f = fopen(tmp, "w");
     if (!f) return false;
-    fprintf(f, "HOLLOW4 %u %f %f %d %d\n", s->seed, s->shinies, s->time, s->goal, s->earned);
+    fprintf(f, "HOLLOW5 %u %f %f %d %d\n", s->seed, s->shinies, s->time, s->goal, s->earned);
     for (int i = 0; i < G_COUNT; i++) fprintf(f, "%d ", s->keep[i]);
     fputc('\n', f);
     for (int i = 0; i < G_COUNT; i++) fprintf(f, "%f ", s->stock[i]);
     fputc('\n', f);
     for (int i = 0; i < MAX_B; i++) {
         const Building *b = &s->b[i];
-        if (b->used) fprintf(f, "%d %d %d %d %d\n", b->kind, b->x, b->y, b->tier, b->residents);
+        if (b->used) fprintf(f, "%d %d %d %d %d %d %d\n", b->kind, b->x, b->y, b->tier, b->residents, b->level, (int)b->age);
     }
     for (int y = 0; y < MH; y++)                       /* roads as kind -1 */
         for (int x = 0; x < MW; x++)
-            if (s->road[y][x]) fprintf(f, "-1 %d %d 0 0\n", x, y);
+            if (s->road[y][x]) fprintf(f, "-1 %d %d 0 0 0 0\n", x, y);
     bool ok = !ferror(f);
     ok = fclose(f) == 0 && ok;
     return ok && rename(tmp, path) == 0;
@@ -700,7 +743,7 @@ bool sim_load(Sim *s, const char *path)
     float shin, time;
     int goal, earned = 0, version, keep[G_COUNT];
     if (fscanf(f, "HOLLOW%d %u %f %f %d", &version, &seed, &shin, &time, &goal) != 5 ||
-        version < 1 || version > 4) { fclose(f); return false; }
+        version < 1 || version > 5) { fclose(f); return false; }
     for (int i = 0; i < G_COUNT; i++) keep[i] = KEEP_OFF;
     if (version >= 2) {
         if (fscanf(f, "%d", &earned) != 1) { fclose(f); return false; }
@@ -712,19 +755,28 @@ bool sim_load(Sim *s, const char *path)
     memset(s->road, 0, sizeof s->road);
     for (int i = 0; i < G_COUNT; i++)
         if (fscanf(f, "%f", &s->stock[i]) != 1) { fclose(f); return false; }
-    int k, x, y, tier, res, big = 0, bk[MAX_B], bx[MAX_B], by[MAX_B];
+    int k, x, y, tier, res, level = 0, age = 0, big = 0, bk[MAX_B], bx[MAX_B], by[MAX_B], bl[MAX_B], ba[MAX_B];
     while (fscanf(f, "%d %d %d %d %d", &k, &x, &y, &tier, &res) == 5) {
+        if (version >= 5 && fscanf(f, "%d %d", &level, &age) != 2) break;
+        level = level < 0 ? 0 : level > 2 ? 2 : level;
         if (k == -1 && x >= 0 && y >= 0 && x < MW && y < MH) { lay(s, x, y); circle(s->seen, x, y, 3); continue; }
         if (k < 0 || k >= B_ROAD || x < 0 || y < 0 || x > MW - 2 || y > MH - 2 || tier < 0 || tier > 2) continue;
         if (sim_size((Kind)k) == 3) {
-            if (big < MAX_B) { bk[big] = k; bx[big] = x; by[big] = y; big++; }
+            if (big < MAX_B) { bk[big] = k; bx[big] = x; by[big] = y; bl[big] = level; ba[big] = age; big++; }
             continue;
         }
         Building *b = place(s, (Kind)k, x, y);
-        if (b) { b->tier = tier; b->residents = res < 0 ? 0 : res > 10 ? 10 : res; }
+        if (b) { b->tier = tier; b->residents = res < 0 ? 0 : res > 10 ? 10 : res; b->level = level; b->age = (float)age; }
     }
     for (int i = 0; i < big; i++)
-        if (!settle(s, (Kind)bk[i], bx[i], by[i])) {      /* no room any more: refund */
+        if (settle(s, (Kind)bk[i], bx[i], by[i])) {
+            for (int n = 0; n < MAX_B; n++)          /* place() took the first free slot */
+                if (s->b[n].used && (int)s->b[n].kind == bk[i] && !s->b[n].level && !s->b[n].age) {
+                    s->b[n].level = bl[i];
+                    s->b[n].age = (float)ba[i];
+                    break;
+                }
+        } else {                                            /* no room any more: refund */
             s->stock[G_WOOD] += DEF[bk[i]].wood;
             s->stock[G_STONE] += DEF[bk[i]].stone;
             shin += DEF[bk[i]].shinies;

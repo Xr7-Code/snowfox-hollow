@@ -1,16 +1,17 @@
 /* Controllers (hot-plug), two keyboard layouts and the mouse for player 1. */
+#include <stdlib.h>
 #include <string.h>
 #include "input.h"
 
-enum { A_PLACE, A_CANCEL, A_PREV, A_NEXT, A_DEMOLISH, A_HOME, A_COUNT };
+enum { A_PLACE, A_CANCEL, A_PREV, A_NEXT, A_DEMOLISH, A_HOME, A_LEFT, A_RIGHT, A_COUNT };
 
 static SDL_GameController *pad[MAX_PLAYERS];
 static bool key_hit[2][A_COUNT], pad_hit[MAX_PLAYERS][A_COUNT], mouse_hit[A_COUNT];
 
 static const SDL_Scancode KEYS[2][A_COUNT] = {
-    { SDL_SCANCODE_SPACE, SDL_SCANCODE_C, SDL_SCANCODE_Q, SDL_SCANCODE_E, SDL_SCANCODE_X, SDL_SCANCODE_R },
+    { SDL_SCANCODE_SPACE, SDL_SCANCODE_C, SDL_SCANCODE_Q, SDL_SCANCODE_E, SDL_SCANCODE_X, SDL_SCANCODE_R, SDL_SCANCODE_F, SDL_SCANCODE_G },
     { SDL_SCANCODE_RCTRL, SDL_SCANCODE_SLASH, SDL_SCANCODE_COMMA, SDL_SCANCODE_PERIOD,
-      SDL_SCANCODE_RSHIFT, SDL_SCANCODE_BACKSPACE } };
+      SDL_SCANCODE_RSHIFT, SDL_SCANCODE_BACKSPACE, SDL_SCANCODE_SEMICOLON, SDL_SCANCODE_APOSTROPHE } };
 
 static int pad_slot(SDL_JoystickID id)
 {
@@ -112,12 +113,21 @@ void input_poll(Menu *m, Mouse *mouse)
             case SDL_CONTROLLER_BUTTON_LEFTSHOULDER: a = A_PREV; break;
             case SDL_CONTROLLER_BUTTON_RIGHTSHOULDER: a = A_NEXT; break;
             case SDL_CONTROLLER_BUTTON_START: m->pause = true; break;
+            case SDL_CONTROLLER_BUTTON_BACK: a = A_RIGHT; break;
             default: break;
             }
             if (a >= 0 && p >= 0) pad_hit[p][a] = true;
             break;
         }
         case SDL_CONTROLLERAXISMOTION: {
+            static int flick[MAX_PLAYERS];       /* right stick turns the camera */
+            if (e.caxis.axis == SDL_CONTROLLER_AXIS_RIGHTX) {
+                int p = pad_slot(e.caxis.which);
+                int to = e.caxis.value > 22000 ? 1 : e.caxis.value < -22000 ? -1 : 0;
+                if (p >= 0 && abs(e.caxis.value) < 10000) flick[p] = 0;
+                if (p >= 0 && to && flick[p] != to) { flick[p] = to; pad_hit[p][to > 0 ? A_RIGHT : A_LEFT] = true; }
+                break;
+            }
             int v = e.caxis.value > 20000 ? 1 : e.caxis.value < -20000 ? -1 : 0;
             if (e.caxis.axis == SDL_CONTROLLER_AXIS_LEFTY && v != stick_y) {
                 stick_y = v; m->up |= v < 0; m->down |= v > 0;
@@ -168,7 +178,8 @@ void input_player(int p, int n, float dt, Act *out)
     if (p == 0)
         for (int a = 0; a < A_COUNT; a++) hit[a] |= mouse_hit[a];
 
-    *out = (Act){ 0, 0, hit[A_PLACE], hit[A_CANCEL], hit[A_PREV], hit[A_NEXT], hit[A_DEMOLISH], hit[A_HOME], hold };
+    *out = (Act){ 0, 0, hit[A_PLACE], hit[A_CANCEL], hit[A_PREV], hit[A_NEXT], hit[A_DEMOLISH], hit[A_HOME], hold,
+                  (int)hit[A_RIGHT] - (int)hit[A_LEFT] };
     if (!dx && !dy) { held[p] = wait[p] = 0; return; }
     held[p] += dt;
     wait[p] -= dt;

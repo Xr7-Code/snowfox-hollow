@@ -11,7 +11,7 @@
 #define SEASON_LEN 100.0f
 
 typedef enum { T_GRASS, T_FOREST, T_BERRY, T_THISTLE, T_HERB, T_ROCK,
-               T_MOUNTAIN, T_PEAK, T_CRYSTAL, T_COUNT } Terrain;
+               T_MOUNTAIN, T_PEAK, T_CRYSTAL, T_WATER, T_COUNT } Terrain;
 
 typedef enum { G_WOOD, G_STONE, G_FOOD, G_FLUFF, G_BLANKET, G_REMEDY, G_JUICE,
                G_CRYSTAL, G_LANTERN, G_COUNT, G_NONE = -1 } Good;

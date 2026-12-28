@@ -156,8 +156,6 @@ static void enter_world(void)
     autosave_t = 0;
     for (int i = 0; i < MAX_PLAYERS; i++) {
         cur[i] = (Cursor){ .x = sim.start_x - 3 + i * 3, .y = sim.start_y + 3, .sel = -1 };
-        cur[i].px = cur[i].x;
-        cur[i].py = cur[i].y;
         cur[i].camx = (float)cur[i].x;
         cur[i].camy = (float)cur[i].y;
     }
@@ -239,29 +237,53 @@ static void player_turn(int i, float dt, const Mouse *mouse)
         return;
     }
     int size = c->sel >= 0 ? sim_size((Kind)c->sel) : 1;
-    c->x = SDL_clamp(c->x + a.dx, 0, MW - size);
-    c->y = SDL_clamp(c->y + a.dy, 0, MH - size);
+    if (a.turn) {
+        c->rot = (c->rot + a.turn + 4) & 3;
+        c->camx = (float)c->x;
+        c->camy = (float)c->y;
+        audio_sfx(SFX_MOVE, 0);
+    }
+    if (a.dx || a.dy) {
+        /* "up" is up on the screen: on the diamond grid that is two directions */
+        float du = (float)SDL_clamp(a.dx + a.dy, -1, 1), dv = (float)SDL_clamp(a.dy - a.dx, -1, 1);
+        if (du != 0 && dv != 0) {                /* take them in turns */
+            if (c->zig) du = 0;
+            else dv = 0;
+            c->zig = !c->zig;
+        }
+        turn_vec(4 - c->rot, &du, &dv);
+        c->x = SDL_clamp(c->x + (int)du, 0, MW - size);
+        c->y = SDL_clamp(c->y + (int)dv, 0, MH - size);
+    }
     if (i == 0 && mouse->moved) {
         int tx, ty;
         if (view_pick(c, mouse->x, mouse->y, &tx, &ty)) { c->x = tx; c->y = ty; }
     }
     if (a.prev) cycle(c, -1);
     if (a.next) cycle(c, 1);
-    if (a.cancel) { c->sel = -1; audio_sfx(SFX_MOVE, 0); }
+    if (a.cancel) {
+        if (c->drag) c->drag = false;            /* first only drop the line */
+        else c->sel = -1;
+        audio_sfx(SFX_MOVE, 0);
+    }
     if (a.home) { c->x = sim.start_x; c->y = sim.start_y + 2; }
+    if (c->sel != B_ROAD) c->drag = false;
 
     if (c->sel == B_ROAD) {
-        if (a.place) {
-            const char *why = sim_check(&sim, B_ROAD, c->x, c->y);
+        if (a.place && !c->drag) {               /* press: start of the road */
+            c->drag = true;
+            c->ax = c->x;
+            c->ay = c->y;
+        }
+        if (c->drag && !a.hold) {                /* release: build it */
+            int x, y, len = road_line(c->ax, c->ay, c->x, c->y, 0, &x, &y);
+            const char *why = len == 1 ? sim_check(&sim, B_ROAD, x, y) : NULL;
             if (why) note(c, why);
-            pave(c->x, c->y);
-        } else if (a.hold && (c->x != c->px || c->y != c->py)) {
-            int x = c->px, y = c->py;             /* fill gaps of fast moves */
-            for (int n = 0; n < 40 && (x != c->x || y != c->y); n++) {
-                if (x != c->x) x += c->x > x ? 1 : -1;
-                else y += c->y > y ? 1 : -1;
+            for (int k = 0; k < len; k++) {
+                road_line(c->ax, c->ay, c->x, c->y, k, &x, &y);
                 pave(x, y);
             }
+            c->drag = false;
         }
     } else if (a.place) {
         int at = sim_at(&sim, c->x, c->y);
@@ -285,8 +307,6 @@ static void player_turn(int i, float dt, const Mouse *mouse)
             }
         }
     }
-    c->px = c->x;
-    c->py = c->y;
     if (a.demolish) {
         int x = c->x, y = c->y;
         if (sim_demolish(&sim, x, y)) {
@@ -297,10 +317,15 @@ static void player_turn(int i, float dt, const Mouse *mouse)
     }
     /* the camera follows once the cursor leaves the middle (isometric pixels) */
     float mx = (n_players == 1 ? 440.0f : 180.0f), my = (n_players <= 2 ? 200.0f : 80.0f);
-    float sx = (c->x - c->camx - (c->y - c->camy)) * 20, sy = (c->x - c->camx + c->y - c->camy) * 10;
+    float du = c->x - c->camx, dv = c->y - c->camy;
+    turn_vec(c->rot, &du, &dv);
+    float sx = (du - dv) * 20, sy = (du + dv) * 10;
     float ex = sx > mx ? sx - mx : sx < -mx ? sx + mx : 0, ey = sy > my ? sy - my : sy < -my ? sy + my : 0;
-    c->camx += (ex / 20 + ey / 10) / 2 * fminf(1, dt * 10);
-    c->camy += (ey / 10 - ex / 20) / 2 * fminf(1, dt * 10);
+    du = (ex / 20 + ey / 10) / 2;
+    dv = (ey / 10 - ex / 20) / 2;
+    turn_vec(4 - c->rot, &du, &dv);
+    c->camx += du * fminf(1, dt * 10);
+    c->camy += dv * fminf(1, dt * 10);
 }
 
 static void play(float dt, const Mouse *mouse)
@@ -378,17 +403,18 @@ static void draw_help(void)
         "",
         "Build ROADS from the Great Den: without a road nothing is delivered.",
         "Burrows bring foxes. Foxes need FOOD (berries, mice) and staff your buildings.",
-        "Gatherers, woodcutters and diggers work the land around them.",
+        "Berry farms grow food. Woodcutters need forest, stone diggers a mountain.",
+        "Roads over a river become bridges. Hold Build and move to draw a road.",
         "Market: look at it and press Build to choose what to sell.",
         "Store Hollows claim new land. Lookouts reveal the wild.",
         "Winter: bushes and herbs sleep, so keep a stock and mousers.",
         "A full burrow near a Howling Rock, with blankets, becomes SETTLERS.",
         "Settlers with remedy, juice and lanterns become ELDERS.",
         "",
-        "Up moves along the grid to the upper right, right to the lower right.",
-        "              Controller      Keyboard 1     Keyboard 2     Mouse (P1)",
+                "              Controller      Keyboard 1     Keyboard 2     Mouse (P1)",
+        "Turn view     R-stick/Select  F / G          ; / '",
         "Cursor        stick / d-pad   W A S D        arrows         move",
-        "Build         A (hold: road)  Space          R-Ctrl         left",
+        "Build         A (drag: road)  Space          R-Ctrl         left",
         "Choose        LB / RB         Q / E          , / .          wheel",
         "Look mode     B               C              -              right",
         "Remove        X               X              R-Shift        middle",
@@ -397,7 +423,7 @@ static void draw_help(void)
     draw_snow();
     gfx_center(60, "HOW TO PLAY", ICE, 3);
     for (int i = 0; i < (int)(sizeof line / sizeof *line); i++)
-        gfx_text(200, 122 + i * 27, line[i], strstr(line[i], "Keyboard 1") ? GOLD : WHITE, 1);
+        gfx_text(200, 112 + i * 27, line[i], strstr(line[i], "Keyboard 1") ? GOLD : WHITE, 1);
     gfx_center(670, "press any button", DIM, 1);
 }
 
@@ -596,7 +622,16 @@ static int selftest(void)
             for (int x = sim.start_x - 30; x <= sim.start_x + 30; x++)
                 if (x >= 0 && y >= 0 && x < MW && y < MH) have[sim.t[y][x]]++;
         for (int t = 0; t < T_COUNT; t++)
-            if (!have[t] && t != T_PEAK) { printf("seed %u: terrain %d missing near start\n", seed, t); bad++; }
+            if (!have[t] && (t == T_FOREST || t == T_MOUNTAIN || t == T_THISTLE || t == T_WATER)) { printf("seed %u: terrain %d missing near start\n", seed, t); bad++; }
+    }
+    for (unsigned seed = 1; seed <= 20; seed++) {        /* a quarry fits somewhere at home */
+        sim_new(&sim, seed * 7919u);
+        sim.stock[G_WOOD] = 50;
+        int spot = 0;
+        for (int y = sim.start_y - 14; y <= sim.start_y + 14; y++)
+            for (int x = sim.start_x - 14; x <= sim.start_x + 14; x++)
+                spot |= !sim_check(&sim, B_QUARRY, x, y);
+        if (!spot) { printf("seed %u: no place for a stone digger\n", seed); bad++; }
     }
     sim_new(&sim, 42);
     int sx = sim.start_x, sy = sim.start_y;

@@ -9,10 +9,10 @@
 const Def DEF[B_COUNT] = {
   { "Great Den",     {"/^^\\", "[()]"}, "heart of your hollow",                        0, 0,  0,  0, 14, 19, G_NONE,    G_NONE,  G_NONE,  T_GRASS,    0, 0, 0 },
   { "Burrow",        {" /\\ ", "(())"}, "home for foxes, pays shinies",                 6, 0,  0,  0,  0,  5, G_NONE,    G_NONE,  G_NONE,  T_GRASS,    0, 0, 0 },
-  { "Berry Gatherer",{"o%o ", "[__]"}, "food from berry bushes, not in winter",        8, 0,  0,  0,  0,  6, G_FOOD,    G_NONE,  G_NONE,  T_BERRY,    5, 6, 5 },
-  { "Woodcutter",    {" /|\\", "[=_]"}, "wood from forest",                             5, 0,  0,  0,  0,  6, G_WOOD,    G_NONE,  G_NONE,  T_FOREST,   5, 10, 5 },
+  { "Berry Farm",    {"", ""}, "grows its own berries, rests in winter",           10, 0,  0,  0,  0,  6, G_FOOD,    G_NONE,  G_NONE,  T_BERRY,    0, 0, 5 },
+  { "Woodcutter",    {" /|\\", "[=_]"}, "wood from forest, replants what it cuts",      5, 0,  0,  0,  0,  6, G_WOOD,    G_NONE,  G_NONE,  T_FOREST,   6, 8, 5 },
   { "Mousing Lodge", {"..^ ", "[m_]"}, "food from open meadow, all year",             10, 0,  0,  0,  0,  6, G_FOOD,    G_NONE,  G_NONE,  T_GRASS,    5, 40, 6 },
-  { "Stone Digger",  {"oOo ", "[_>]"}, "stone from rocks",                            10, 0,  0,  0,  0,  6, G_STONE,   G_NONE,  G_NONE,  T_ROCK,     4, 5, 7 },
+  { "Stone Digger",  {"oOo ", "[_>]"}, "stone from the mountain beside it",           10, 0,  0,  0,  0,  6, G_STONE,   G_NONE,  G_NONE,  T_MOUNTAIN, 4, 3, 7 },
   { "Store Hollow",  {"====", "[##]"}, "claims new land, more storage",               12, 4,  0,  0, 11, 15, G_NONE,    G_NONE,  G_NONE,  T_GRASS,    0, 0, 0 },
   { "Lookout",       {" |> ", " ][ "}, "reveals the wild far around",                  8, 2,  0,  0,  0, 26, G_NONE,    G_NONE,  G_NONE,  T_GRASS,    0, 0, 0 },
   { "Howling Rock",  {" (o)", "/##\\"}, "Settlers want one nearby",                   10, 12, 20, 12,  0,  8, G_NONE,    G_NONE,  G_NONE,  T_GRASS,    0, 0, 0 },
@@ -28,6 +28,7 @@ const Def DEF[B_COUNT] = {
 const char *const GOOD_NAME[G_COUNT] = { "wood", "stone", "food", "fluff", "blankets", "remedy", "juice", "crystal", "lanterns" };
 
 #define ROAD_COST 0.25f
+#define BRIDGE_COST 1.0f
 int sim_price(Good g)
 {
     static const int price[G_COUNT] = { 1, 2, 1, 2, 5, 8, 6, 8, 20 };
@@ -88,7 +89,34 @@ static int count_in(const Sim *s, int cx, int cy, int r, Terrain t)
     return n;
 }
 
-static void generate(Sim *s)
+static bool rock(int t) { return t == T_MOUNTAIN || t == T_PEAK || t == T_CRYSTAL; }
+
+static void wet(Sim *s, int x, int y)
+{
+    if (x >= 0 && y >= 0 && x < MW && y < MH) s->t[y][x] = T_WATER;   /* cuts gorges */
+}
+/* two small meandering rivers: one past the settlement, one further out */
+static void rivers(Sim *s)
+{
+    int prev = -1;
+    for (int y = 0; y < MH; y++) {
+        int x = s->start_x + 11 + (int)((fbm(y / 17.0f, 3.5f, s->seed + 91) - 0.5f) * 20);
+        if (abs(y - s->start_y) < 10 && x < s->start_x + 8) x = s->start_x + 8;
+        if (prev < 0) prev = x;
+        for (int i = x < prev ? x : prev; i <= (x > prev ? x : prev); i++) wet(s, i, y);
+        prev = x;
+    }
+    int base = s->start_y < MH / 2 ? s->start_y + 30 : s->start_y - 30;
+    prev = -1;
+    for (int x = 0; x < MW; x++) {
+        int y = base + (int)((fbm(x / 19.0f, 8.5f, s->seed + 92) - 0.5f) * 22);
+        if (prev < 0) prev = y;
+        for (int i = y < prev ? y : prev; i <= (y > prev ? y : prev); i++) wet(s, x, i);
+        prev = y;
+    }
+}
+
+static void generate(Sim *s, bool with_rivers)
 {
     unsigned seed = s->seed;
     for (int y = 0; y < MH; y++)
@@ -97,20 +125,16 @@ static void generate(Sim *s)
             float base = fbm(x / 34.0f, y / 28.0f, seed);
             float ridge = 1 - fabsf(fbm(x / 46.0f, y / 40.0f, seed + 9) * 2 - 1);
             float h = base * 0.65f + ridge * ridge * ridge * 0.45f;
-            float wet = fbm(x / 17.0f, y / 17.0f, seed + 21);
-            float patch = fbm(x / 6.0f, y / 6.0f, seed + 33);
+            float damp = fbm(x / 17.0f, y / 17.0f, seed + 21);
             float herb = fbm(x / 7.0f, y / 7.0f, seed + 44);
             float thistle = fbm(x / 7.0f, y / 7.0f, seed + 55);
             float r = lattice(x, y, seed + 77);
             int t = T_GRASS;
-            if (h > 0.80f) t = T_PEAK;
-            else if (h > 0.69f) t = T_MOUNTAIN;
-            else if (h > 0.62f) t = r < 0.45f ? T_ROCK : T_GRASS;
-            else if (wet > 0.57f) t = r < 0.85f ? T_FOREST : T_GRASS;
-            else if (patch > 0.66f) t = r < 0.6f ? T_BERRY : T_GRASS;
-            else if (thistle > 0.69f) t = r < 0.6f ? T_THISTLE : T_GRASS;
-            else if (herb > 0.71f) t = r < 0.55f ? T_HERB : T_GRASS;
-            else if (r < 0.012f) t = T_ROCK;
+            if (h > 0.85f) t = T_PEAK;
+            else if (h > 0.74f) t = T_MOUNTAIN;
+            else if (damp > 0.57f) t = r < 0.85f ? T_FOREST : T_GRASS;
+            else if (thistle > 0.71f) t = r < 0.5f ? T_THISTLE : T_GRASS;
+            else if (herb > 0.72f) t = r < 0.5f ? T_HERB : T_GRASS;
             s->t[y][x] = (unsigned char)t;
             s->height[y][x] = h;
         }
@@ -127,21 +151,25 @@ static void generate(Sim *s)
     for (int y = 30; y < MH - 30; y += 3)
         for (int x = 40; x < MW - 40; x += 3) {
             int grass = count_in(s, x, y, 7, T_GRASS);
-            int f = count_in(s, x, y, 12, T_FOREST), b = count_in(s, x, y, 12, T_BERRY),
-                r = count_in(s, x, y, 13, T_ROCK);
-            int score = grass + (f > 40 ? 40 : f) * 3 + (b > 18 ? 18 : b) * 7 + (r > 12 ? 12 : r) * 8 -
+            int f = count_in(s, x, y, 12, T_FOREST), m = count_in(s, x, y, 12, T_MOUNTAIN);
+            int score = grass + (f > 40 ? 40 : f) * 3 + (m > 30 ? 30 : m) * 7 -
                         abs(x - MW / 2) / 2 - abs(y - MH / 2) / 2;
             /* the mountains with their crystals should be within a few stores */
             int c = count_in(s, x, y, 30, T_CRYSTAL);
             score += c >= 4 ? 120 : c * 25;
             if (score > best) { best = score; s->start_x = x; s->start_y = y; }
         }
+    if (with_rivers) rivers(s);
+    /* there is always stone within reach */
+    if (count_in(s, s->start_x, s->start_y, 11, T_MOUNTAIN) < 4)
+        for (int j = 0; j < 3; j++)
+            for (int i = 0; i < 4; i++) s->t[s->start_y - 8 + j][s->start_x - 9 + i] = T_MOUNTAIN;
     for (int y = s->start_y - 3; y <= s->start_y + 4; y++)
         for (int x = s->start_x - 3; x <= s->start_x + 4; x++) s->t[y][x] = T_GRASS;
 }
 
 /* ── buildings ────────────────────────────────────────────── */
-int sim_size(Kind k) { return k == B_MARKET ? 3 : k == B_ROAD ? 1 : 2; }
+int sim_size(Kind k) { return k == B_MARKET || k == B_GATHERER ? 3 : k == B_ROAD ? 1 : 2; }
 
 int sim_at(const Sim *s, int x, int y)
 {
@@ -247,7 +275,8 @@ int sim_yield_tiles(const Sim *s, Kind k, int x, int y)
     int n = 0;
     for (int ty = y + 1 - d->reach; ty <= y + 1 + d->reach; ty++)
         for (int tx = x + 1 - d->reach; tx <= x + 1 + d->reach; tx++) {
-            if (tx < 0 || ty < 0 || tx >= MW || ty >= MH || s->t[ty][tx] != d->needs) continue;
+            if (tx < 0 || ty < 0 || tx >= MW || ty >= MH) continue;
+            if (d->needs == T_MOUNTAIN ? !rock(s->t[ty][tx]) : s->t[ty][tx] != d->needs) continue;
             if ((tx - x - 1) * (tx - x - 1) + (ty - y - 1) * (ty - y - 1) > d->reach * d->reach) continue;
             if (d->needs == T_GRASS && sim_at(s, tx, ty) >= 0) continue;
             n++;
@@ -262,9 +291,9 @@ const char *sim_check(const Sim *s, Kind k, int x, int y)
     if (k == B_ROAD) {
         if (x < 0 || y < 0 || x >= MW || y >= MH) return "edge of the world";
         if (!s->claimed[y][x]) return "outside your land";
-        if (s->t[y][x] >= T_MOUNTAIN) return "too steep";
+        if (rock(s->t[y][x])) return "too steep";
         if (sim_at(s, x, y) >= 0 || s->road[y][x]) return "occupied";
-        if (s->stock[G_WOOD] < ROAD_COST) return "not enough wood";
+        if (s->stock[G_WOOD] < (s->t[y][x] == T_WATER ? BRIDGE_COST : ROAD_COST)) return "not enough wood";
         return NULL;
     }
     int size = sim_size(k);
@@ -273,7 +302,8 @@ const char *sim_check(const Sim *s, Kind k, int x, int y)
         for (int i = 0; i < size; i++) {
             int t = s->t[y + j][x + i];
             if (!s->claimed[y + j][x + i]) return "outside your land";
-            if (t == T_MOUNTAIN || t == T_PEAK || t == T_CRYSTAL) return "too steep";
+            if (rock(t)) return "too steep";
+            if (t == T_WATER) return "too wet";
             if (sim_at(s, x + i, y + j) >= 0) return "occupied";
             if (s->road[y + j][x + i]) return "a road is in the way";
         }
@@ -301,15 +331,15 @@ static Building *place(Sim *s, Kind k, int x, int y)
 static void lay(Sim *s, int x, int y)
 {
     s->road[y][x] = 1;
-    s->t[y][x] = T_GRASS;
+    if (s->t[y][x] != T_WATER) s->t[y][x] = T_GRASS;      /* on water: a bridge */
 }
 
 bool sim_build(Sim *s, Kind k, int x, int y)
 {
     if (k == B_ROAD) {
         if (sim_check(s, k, x, y)) return false;
+        s->stock[G_WOOD] -= s->t[y][x] == T_WATER ? BRIDGE_COST : ROAD_COST;
         lay(s, x, y);
-        s->stock[G_WOOD] -= ROAD_COST;
         circle(s->seen, x, y, DEF[B_ROAD].sight);
         network(s);
         return true;
@@ -337,11 +367,11 @@ bool sim_demolish(Sim *s, int x, int y)
     return true;
 }
 
-void sim_new(Sim *s, unsigned seed)
+static void start(Sim *s, unsigned seed, bool with_rivers)
 {
     memset(s, 0, sizeof *s);
     s->seed = seed ? seed : 1;
-    generate(s);
+    generate(s, with_rivers);
     s->stock[G_WOOD] = 40;
     s->stock[G_STONE] = 8;
     s->stock[G_FOOD] = 30;
@@ -354,6 +384,8 @@ void sim_new(Sim *s, unsigned seed)
     q_len = 0;
 }
 
+void sim_new(Sim *s, unsigned seed) { start(s, seed, true); }
+
 /* ── goals: a gentle thread through the game ─────────────── */
 static int count_kind(const Sim *s, Kind k)
 {
@@ -362,7 +394,7 @@ static int count_kind(const Sim *s, Kind k)
     return n;
 }
 static const char *const GOAL[SIM_GOALS] = {
-    "Build a Woodcutter by the forest and give it a road", "Connect a Berry Gatherer by road",
+    "Build a Woodcutter by the forest and give it a road", "Connect a Berry Farm by road",
     "Build 3 Burrows on a road", "Build a Mousing Lodge before winter", "Reach 16 foxes",
     "Build a Market and sell something (look at it, press build)", "Claim new land with a Store Hollow",
     "Raise your first Settler burrow", "Reach 50 foxes", "Build a Crystal Dig in the mountains",
@@ -549,6 +581,8 @@ static void workshop(Sim *s, Building *b, float staff, float dt)
     float land = 1;
     if (d->reach) {
         land = fminf(1, (float)sim_yield_tiles(s, b->kind, b->x, b->y) / d->full);
+        /* woodcutters replant: slower without forest, but never used up */
+        if (b->kind == B_WOODCUTTER && land < 0.4f) land = 0.4f;
         if (land <= 0) { b->status = ST_NO_LAND; return; }
     }
     if (s->stock[d->out] >= sim_cap(s)) { b->status = ST_FULL; return; }
@@ -621,7 +655,7 @@ bool sim_save(const Sim *s, const char *path)
     snprintf(tmp, sizeof tmp, "%s.tmp", path);
     FILE *f = fopen(tmp, "w");
     if (!f) return false;
-    fprintf(f, "HOLLOW3 %u %f %f %d %d\n", s->seed, s->shinies, s->time, s->goal, s->earned);
+    fprintf(f, "HOLLOW4 %u %f %f %d %d\n", s->seed, s->shinies, s->time, s->goal, s->earned);
     for (int i = 0; i < G_COUNT; i++) fprintf(f, "%d ", s->keep[i]);
     fputc('\n', f);
     for (int i = 0; i < G_COUNT; i++) fprintf(f, "%f ", s->stock[i]);
@@ -638,7 +672,7 @@ bool sim_save(const Sim *s, const char *path)
     return ok && rename(tmp, path) == 0;
 }
 
-static bool market_fits(const Sim *s, int x, int y)
+static bool fits(const Sim *s, int x, int y)
 {
     if (x < 0 || y < 0 || x + 3 > MW || y + 3 > MH) return false;
     for (int j = 0; j < 3; j++)
@@ -647,14 +681,14 @@ static bool market_fits(const Sim *s, int x, int y)
                 return false;
     return true;
 }
-/* the closest free 3x3 spot to where the market stood */
-static bool settle_market(Sim *s, int x, int y)
+/* the closest free 3x3 spot to where the building stood */
+static bool settle(Sim *s, Kind k, int x, int y)
 {
     for (int r = 0; r <= 8; r++)
         for (int j = -r; j <= r; j++)
             for (int i = -r; i <= r; i++)
-                if ((abs(i) > abs(j) ? abs(i) : abs(j)) == r && market_fits(s, x + i, y + j))
-                    return place(s, B_MARKET, x + i, y + j) != NULL;
+                if ((abs(i) > abs(j) ? abs(i) : abs(j)) == r && fits(s, x + i, y + j))
+                    return place(s, k, x + i, y + j) != NULL;
     return false;
 }
 
@@ -666,35 +700,34 @@ bool sim_load(Sim *s, const char *path)
     float shin, time;
     int goal, earned = 0, version, keep[G_COUNT];
     if (fscanf(f, "HOLLOW%d %u %f %f %d", &version, &seed, &shin, &time, &goal) != 5 ||
-        version < 1 || version > 3) { fclose(f); return false; }
+        version < 1 || version > 4) { fclose(f); return false; }
     for (int i = 0; i < G_COUNT; i++) keep[i] = KEEP_OFF;
     if (version >= 2) {
         if (fscanf(f, "%d", &earned) != 1) { fclose(f); return false; }
         for (int i = 0; i < G_COUNT; i++)
             if (fscanf(f, "%d", &keep[i]) != 1) { fclose(f); return false; }
     }
-    sim_new(s, seed);
+    start(s, seed, version >= 4);      /* older valleys had no rivers */
     memset(s->b, 0, sizeof s->b);
     memset(s->road, 0, sizeof s->road);
     for (int i = 0; i < G_COUNT; i++)
         if (fscanf(f, "%f", &s->stock[i]) != 1) { fclose(f); return false; }
-    int k, x, y, tier, res, markets = 0, mx[MAX_B], my[MAX_B];
+    int k, x, y, tier, res, big = 0, bk[MAX_B], bx[MAX_B], by[MAX_B];
     while (fscanf(f, "%d %d %d %d %d", &k, &x, &y, &tier, &res) == 5) {
         if (k == -1 && x >= 0 && y >= 0 && x < MW && y < MH) { lay(s, x, y); circle(s->seen, x, y, 3); continue; }
-        if (k < 0 || k >= B_ROAD || x < 0 || y < 0 || x > MW - sim_size((Kind)k) + (version < 3) ||
-            y > MH - sim_size((Kind)k) + (version < 3) || tier < 0 || tier > 2) continue;
-        if (k == B_MARKET) {
-            if (markets < MAX_B) { mx[markets] = x; my[markets] = y; markets++; }
+        if (k < 0 || k >= B_ROAD || x < 0 || y < 0 || x > MW - 2 || y > MH - 2 || tier < 0 || tier > 2) continue;
+        if (sim_size((Kind)k) == 3) {
+            if (big < MAX_B) { bk[big] = k; bx[big] = x; by[big] = y; big++; }
             continue;
         }
         Building *b = place(s, (Kind)k, x, y);
         if (b) { b->tier = tier; b->residents = res < 0 ? 0 : res > 10 ? 10 : res; }
     }
-    for (int i = 0; i < markets; i++)
-        if (!settle_market(s, mx[i], my[i])) {          /* no room any more: refund */
-            s->stock[G_WOOD] += DEF[B_MARKET].wood;
-            s->stock[G_STONE] += DEF[B_MARKET].stone;
-            shin += DEF[B_MARKET].shinies;
+    for (int i = 0; i < big; i++)
+        if (!settle(s, (Kind)bk[i], bx[i], by[i])) {      /* no room any more: refund */
+            s->stock[G_WOOD] += DEF[bk[i]].wood;
+            s->stock[G_STONE] += DEF[bk[i]].stone;
+            shin += DEF[bk[i]].shinies;
         }
     fclose(f);
     s->shinies = shin;

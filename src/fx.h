@@ -9,5 +9,6 @@ void fx_update(float dt);
 void fx_spawn(float x, float y, float vx, float vy, float gravity, float life, char ch, SDL_Color c);
 void fx_burst(float x, float y, int n, float speed, const char *chars, SDL_Color c);
 void fx_text(float x, float y, const char *s, SDL_Color c);
-void fx_draw(float ox, float oy, int hw, int hh);
+/* project turns a tile position into screen pixels */
+void fx_draw(void (*project)(float x, float y, int *sx, int *sy), int unit);
 #endif

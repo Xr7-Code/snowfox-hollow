@@ -54,23 +54,23 @@ void fx_update(float dt)
         if (text[i].life > 0) { text[i].life -= dt; text[i].rise += dt * 1.2f; }
 }
 
-/* (ox, oy): camera in screen pixels; hw, hh: half a tile diamond */
-void fx_draw(float ox, float oy, int hw, int hh)
+void fx_draw(void (*project)(float x, float y, int *sx, int *sy), int unit)
 {
+    int x, y;
     for (int i = 0; i < PARTS; i++) {
         Part *p = &part[i];
         if (p->life <= 0) continue;
         SDL_Color c = p->c;
         c.a = (Uint8)(c.a * fminf(1, p->life / p->max * 1.6f));
-        int x = (int)((p->ax - p->ay) * hw - ox + p->x * hw), y = (int)((p->ax + p->ay) * hh - oy + p->y * hw);
-        gfx_glyph(x - hw / 2, y - hw / 2, hw, hw, p->ch, c);
+        project(p->ax, p->ay, &x, &y);
+        gfx_glyph(x + (int)(p->x * unit) - unit / 2, y + (int)(p->y * unit) - unit / 2, unit, unit, p->ch, c);
     }
     for (int i = 0; i < TEXTS; i++) {
         Text *t = &text[i];
         if (t->life <= 0) continue;
         SDL_Color c = t->c;
         c.a = (Uint8)(255 * fminf(1, t->life * 2));
-        int x = (int)((t->x - t->y) * hw - ox) - (int)strlen(t->s) * CW / 2;
-        gfx_text(x, (int)((t->x + t->y) * hh - oy - t->rise * hw) - CH, t->s, c, 1);
+        project(t->x, t->y, &x, &y);
+        gfx_text(x - (int)strlen(t->s) * CW / 2, y - (int)(t->rise * unit) - CH, t->s, c, 1);
     }
 }

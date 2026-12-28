@@ -11,6 +11,7 @@ enum {
     SP_HERB_BARE, SP_HERB,
     SP_ROCK, SP_MOUNTAIN, SP_PEAK, SP_CRYSTAL,
     SP_TUFT, SP_FLOWER,
+    SP_BRIDGE_U, SP_BRIDGE_V, SP_PUFF,
     SP_TILE,                 /* white ground diamond, tinted when drawn */
     SP_ICON,
     SP_ICON_END = SP_ICON + G_COUNT - 1,
@@ -28,6 +29,7 @@ void art_draw(int s, int x, int y, int w, int h);
 void art_size(int s, int *w, int *h);
 void art_small(int s, int x, int y, int w, int h);
 /* mask: bits 0..3 = N,E,S,W neighbours, bits 4..7 = NE,SE,SW,NW */
+void art_draw_water(int mask, int x, int y, int w, int h, SDL_Color c);
 void art_draw_road(int mask, int x, int y, int w, int h, SDL_Color c);
 
 #endif

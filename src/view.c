@@ -7,7 +7,8 @@
 #include "gfx.h"
 #include "view.h"
 
-#define TS 20
+#define HW 20                      /* half a tile diamond: 40 x 20 */
+#define HH 10
 #define TOP 48
 #define BAR 74
 
@@ -18,14 +19,35 @@ static const SDL_Color WHITE = { 229, 233, 240, 255 }, DIM = { 130, 138, 155, 25
 static const SDL_Color PLAYER[MAX_PLAYERS] = {
     { 232, 140, 60, 255 }, { 110, 190, 255, 255 }, { 140, 220, 130, 255 }, { 225, 120, 200, 255 } };
 static SDL_Texture *mini;
+static short occ[MH][MW];                  /* building on each tile, -1 none */
 static float night;
 
 void view_init(void)
 {
     art_init();
-    mini = SDL_CreateTexture(ren, SDL_PIXELFORMAT_ARGB8888, SDL_TEXTUREACCESS_STATIC, MW, MH);
+    mini = SDL_CreateTexture(ren, SDL_PIXELFORMAT_ARGB8888, SDL_TEXTUREACCESS_STATIC, MW + MH, (MW + MH) / 2);
 }
 void view_quit(void) { SDL_DestroyTexture(mini); art_quit(); }
+
+/* screen position (before the camera) of a point given in tiles */
+static int iso_x(float x, float y) { return (int)floorf((x - y) * HW + 0.5f); }
+static int iso_y(float x, float y) { return (int)floorf((x + y) * HH + 0.5f); }
+
+static void line2(int x0, int y0, int x1, int y1, SDL_Color c)
+{
+    SDL_SetRenderDrawColor(ren, c.r, c.g, c.b, c.a);
+    SDL_RenderDrawLine(ren, x0, y0, x1, y1);
+    SDL_RenderDrawLine(ren, x0, y0 + 1, x1, y1 + 1);
+}
+/* outline of a size x size footprint whose top corner is (tx, ty) */
+static void rhombus(int tx, int ty, int size, int grow, SDL_Color c)
+{
+    int w = size * HW + grow * 2, h = size * HH + grow, top = ty - grow;
+    line2(tx, top, tx + w, top + h, c);
+    line2(tx + w, top + h, tx, top + h * 2, c);
+    line2(tx, top + h * 2, tx - w, top + h, c);
+    line2(tx - w, top + h, tx, top, c);
+}
 
 static unsigned hash(int x, int y)
 {
@@ -63,44 +85,82 @@ static int road_mask(const Sim *s, int x, int y)
     int m = 0;
     for (int d = 0; d < 8; d++) {
         int nx = x + off[d][0], ny = y + off[d][1];
-        if (nx >= 0 && ny >= 0 && nx < MW && ny < MH && (s->road[ny][nx] || sim_at(s, nx, ny) >= 0))
+        if (nx >= 0 && ny >= 0 && nx < MW && ny < MH && (s->road[ny][nx] || occ[ny][nx] >= 0))
             m |= 1 << d;
     }
     return m;
 }
 
-static void draw_tile(const Sim *s, int x, int y, int px, int py, float clock)
+/* (px, py) is the top corner of the tile's diamond */
+static void draw_ground(const Sim *s, int x, int y, int px, int py)
+{
+    bool own = s->claimed[y][x], winter = sim_season(s) == 3;
+    SDL_Color g = ground(s, x, y);
+    if (!own) g = mix(g, (SDL_Color){ 6, 8, 20, 255 }, 0.42f);
+    art_tint(SP_TILE, px - HW, py, HW * 2, HH * 2, g, 0);
+    if (s->road[y][x]) {
+        SDL_Color c = winter ? (SDL_Color){ 215, 225, 245, 255 } : (SDL_Color){ 255, 255, 255, 255 };
+        if (!own) c = mix(c, (SDL_Color){ 6, 8, 20, 255 }, 0.42f);
+        art_draw_road(road_mask(s, x, y), px - HW, py, HW * 2, HH * 2, c);
+    }
+    if (own) {                                            /* border of your land */
+        SDL_Color e = { 232, 170, 90, 170 };
+        if (x > 0 && !s->claimed[y][x - 1]) line2(px, py, px - HW, py + HH, e);
+        if (x < MW - 1 && !s->claimed[y][x + 1]) line2(px + HW, py + HH, px, py + HH * 2, e);
+        if (y > 0 && !s->claimed[y - 1][x]) line2(px, py, px + HW, py + HH, e);
+        if (y < MH - 1 && !s->claimed[y + 1][x]) line2(px - HW, py + HH, px, py + HH * 2, e);
+    }
+}
+
+/* stand a picture on the tile: centred, its foot at `foot` below the top corner */
+static void plant(int sprite, int px, int py, int foot, bool own, int flip)
+{
+    int w, h;
+    art_size(sprite, &w, &h);
+    SDL_Color c = own ? (SDL_Color){ 255, 255, 255, 255 } : (SDL_Color){ 150, 154, 178, 255 };
+    art_tint(sprite, px - w / 2, py + foot - h, w, h, c, flip);
+}
+
+static void draw_object(const Sim *s, int x, int y, int px, int py, float clock)
 {
     int t = s->t[y][x], season = sim_season(s);
     unsigned h = hash(x, y);
-    bool winter = season == 3;
-    gfx_rect(px, py, TS, TS, ground(s, x, y));
-    if (s->road[y][x]) {
-        SDL_Color c = winter ? (SDL_Color){ 215, 225, 245, 255 } : (SDL_Color){ 255, 255, 255, 255 };
-        art_draw_road(road_mask(s, x, y), px, py, TS, TS, c);
-        return;
-    }
+    bool winter = season == 3, own = s->claimed[y][x];
+    if (s->road[y][x]) return;
+    int jx = (int)(h % 5) - 2;
     switch (t) {
     case T_GRASS:
-        if (!winter && h % 6 == 0) art_draw(SP_TUFT, px, py, TS, TS);
-        if (season == 0 && h % 47 == 1) art_draw(SP_FLOWER, px, py, TS, TS);
+        if (occ[y][x] >= 0) break;
+        if (!winter && h % 6 == 0) plant(SP_TUFT, px + jx * 2, py, 15, own, 0);
+        if (season == 0 && h % 47 == 1) plant(SP_FLOWER, px, py, 16, own, 0);
         break;
     case T_FOREST: {
         int sway = (int)(sinf(clock * 1.3f + (float)x * 0.7f) * 1.2f);
-        art_draw(SP_TREE0 + season, px + sway + (int)(h % 3) - 1, py - 5, TS, TS + 4);
+        plant(SP_TREE0 + season, px + jx + sway, py, 18 + (int)(h / 7 % 3), own, 0);
         break;
     }
-    case T_BERRY: art_draw(winter ? SP_BUSH : SP_BERRY, px, py, TS, TS); break;
-    case T_THISTLE: art_draw(winter ? SP_THISTLE_BARE : SP_THISTLE, px, py, TS, TS); break;
-    case T_HERB: art_draw(winter ? SP_HERB_BARE : SP_HERB, px, py, TS, TS); break;
-    case T_ROCK: art_tint(SP_ROCK, px, py, TS, TS, (SDL_Color){ 255, 255, 255, 255 }, h & 1); break;
-    case T_MOUNTAIN: art_draw(SP_MOUNTAIN, px, py - 3 - (int)(h % 3), TS, TS + 3); break;
-    case T_PEAK: art_draw(SP_PEAK, px, py - 5 - (int)(h % 3), TS, TS + 5); break;
+    case T_BERRY: plant(winter ? SP_BUSH : SP_BERRY, px + jx, py, 19, own, h & 1); break;
+    case T_THISTLE: plant(winter ? SP_THISTLE_BARE : SP_THISTLE, px, py, 19, own, h & 1); break;
+    case T_HERB: plant(winter ? SP_HERB_BARE : SP_HERB, px, py, 19, own, h & 1); break;
+    case T_ROCK: plant(SP_ROCK, px + jx, py, 19, own, h & 1); break;
+    case T_MOUNTAIN:
+    case T_PEAK: {                        /* higher ground, taller rock: ranges with ridges */
+        int sprite = t == T_PEAK ? SP_PEAK : SP_MOUNTAIN, w, ht;
+        art_size(sprite, &w, &ht);
+        float tall = 0.45f + (s->height[y][x] - 0.69f) * 3.6f + (float)(h % 7) * 0.05f;
+        if (t == T_PEAK) tall *= 0.9f;
+        tall = fminf(1.35f, fmaxf(0.45f, tall));
+        int wide = 48 + (int)(h / 11 % 9), high = (int)(ht * tall);
+        int shade = 232 + (int)(h / 13 % 4) * 7;
+        SDL_Color c = own ? (SDL_Color){ (Uint8)shade, (Uint8)shade, (Uint8)shade, 255 }
+                          : (SDL_Color){ 150, 154, 178, 255 };
+        art_tint(sprite, px - wide / 2 + jx, py + 24 - high, wide, high, c, h & 1);
+        break;
+    }
     case T_CRYSTAL: {
         float p = 0.5f + 0.5f * sinf(clock * 2.4f + (float)(h % 7));
-        gfx_glow(px + TS / 2, py + TS / 2, (int)(TS * (0.9f + p * 0.5f)), (SDL_Color){ 140, 235, 255, 255 },
-                 0.2f + 0.3f * p);
-        art_draw(SP_CRYSTAL, px, py, TS, TS);
+        gfx_glow(px, py + HH - 6, (int)(20 * (0.9f + p * 0.5f)), (SDL_Color){ 140, 235, 255, 255 }, 0.2f + 0.3f * p);
+        plant(SP_CRYSTAL, px, py, 20, own, h & 1);
         break;
     }
     }
@@ -112,28 +172,35 @@ static int building_sprite(int kind, int tier)
     return SP_BUILDING + kind;
 }
 
+/* (px, py) is the top corner of the footprint */
 static void draw_building(const Building *b, int px, int py, float clock)
 {
-    art_draw(building_sprite(b->kind, b->tier), px - 4, py - 16, 48, 56);
+    int sprite = building_sprite(b->kind, b->tier), size = sim_size(b->kind), w, h;
+    art_size(sprite, &w, &h);
+    int top = py + size * HH * 2 - h;
+    art_draw(sprite, px - w / 2, top, w, h);
     int bob = (int)(sinf(clock * 4) * 2), icon = -1;
     if (b->status == ST_NO_ROAD && b->kind != B_LOOKOUT && b->kind != B_HOWL) icon = SP_NOROAD;
     else if (b->status == ST_NO_INPUT || b->status == ST_NO_LAND || b->status == ST_NO_WORKERS) icon = SP_ALERT;
     else if (b->status == ST_WINTER) icon = SP_SLEEP;
-    if (icon >= 0) art_draw(icon, px + TS - 10, py - 30 + bob, 20, 20);
+    if (icon >= 0) art_draw(icon, px - 10, top - 6 + bob, 20, 20);
     else if (b->status == ST_FULL && DEF[b->kind].out != G_NONE)
-        art_draw(SP_ICON + DEF[b->kind].out, px + TS - 10, py - 28 + bob, 20, 20);
+        art_draw(SP_ICON + DEF[b->kind].out, px - 10, top - 4 + bob, 20, 20);
 }
 
+#define MINI_W (MW + MH)
+#define MINI_H ((MW + MH) / 2)
 static void draw_minimap(const Sim *s, const Cursor *cur, int n, SDL_Rect dst)
 {
-    static Uint32 px[MH][MW];
+    static Uint32 px[MINI_H][MINI_W];
     static float last = -1;
     if (fabsf(s->time - last) > 0.5f) {
         last = s->time;
-        for (int y = 0; y < MH; y++)
-            for (int x = 0; x < MW; x++) {
+        for (int j = 0; j < MINI_H; j++)
+            for (int i = 0; i < MINI_W; i++) {
+                int e = i - MH, x = (2 * j + e) >> 1, y = (2 * j - e) >> 1;
                 SDL_Color c = { 12, 12, 18, 255 };
-                if (s->seen[y][x]) {
+                if (x >= 0 && y >= 0 && x < MW && y < MH && s->seen[y][x]) {
                     c = ground(s, x, y);
                     int t = s->t[y][x];
                     if (t == T_FOREST) c = mix(c, (SDL_Color){20,110,50,255}, 0.6f);
@@ -142,19 +209,17 @@ static void draw_minimap(const Sim *s, const Cursor *cur, int n, SDL_Rect dst)
                     if (t == T_CRYSTAL) c = (SDL_Color){120,240,255,255};
                     if (s->claimed[y][x]) c = mix(c, ORANGE, 0.22f);
                     if (s->road[y][x]) c = (SDL_Color){230,195,140,255};
+                    if (occ[y][x] >= 0) c = (SDL_Color){255,255,255,255};
                 }
-                px[y][x] = 0xff000000u | ((Uint32)c.r << 16) | ((Uint32)c.g << 8) | c.b;
+                px[j][i] = 0xff000000u | ((Uint32)c.r << 16) | ((Uint32)c.g << 8) | c.b;
             }
-        for (int i = 0; i < MAX_B; i++)
-            if (s->b[i].used)
-                for (int y = 0; y < 2; y++)
-                    for (int x = 0; x < 2; x++) px[s->b[i].y + y][s->b[i].x + x] = 0xffffffffu;
-        SDL_UpdateTexture(mini, NULL, px, MW * 4);
+        SDL_UpdateTexture(mini, NULL, px, MINI_W * 4);
     }
     gfx_rect(dst.x - 2, dst.y - 2, dst.w + 4, dst.h + 4, ACCENT);
     SDL_RenderCopy(ren, mini, NULL, &dst);
     for (int i = 0; i < n; i++)
-        gfx_rect(dst.x + cur[i].x * dst.w / MW - 2, dst.y + cur[i].y * dst.h / MH - 2, 5, 5, PLAYER[i]);
+        gfx_rect(dst.x + (cur[i].x - cur[i].y + MH) * dst.w / MINI_W - 2,
+                 dst.y + (cur[i].x + cur[i].y) / 2 * dst.h / MINI_H - 2, 5, 5, PLAYER[i]);
 }
 
 static const char *status_text(int st)
@@ -224,7 +289,8 @@ static void draw_strip(const Sim *s, const Cursor *c, int w, int y)
             gfx_rect(x + 2, y + 2, 24, 24, (SDL_Color){ 62, 54, 76, 255 });
         }
         if (k < 0) gfx_text(x + 9, y + 4, "?", WHITE, 1);        /* look */
-        else if (k == B_ROAD) art_draw_road(2 | 8, x + 4, y + 4, 20, 20, (SDL_Color){ 255, 255, 255, 255 });
+        else if (k == B_ROAD) art_draw_road(2 | 8, x + 1, y + 8, 26, 13, (SDL_Color){ 255, 255, 255, 255 });
+        else if (k == B_MARKET) art_small(SP_BUILDING + k, x, y, 28, 27);
         else art_small(SP_BUILDING + k, x + 2, y, 24, 28);
     }
 }
@@ -276,7 +342,7 @@ static void draw_market(const Sim *s, const Cursor *c, int w, int h)
     char t[64];
     gfx_rect(x - 2, y - 2, bw + 4, bh + 4, GOLD);
     gfx_rect(x, y, bw, bh, (SDL_Color){ 16, 13, 24, 250 });
-    art_small(SP_BUILDING + B_MARKET, x + 8, y + 2, 36, 42);
+    art_small(SP_BUILDING + B_MARKET, x + 6, y + 1, 46, 43);
     gfx_text(x + 56, y + 6, "MARKET", GOLD, 1);
     gfx_text(x + 56, y + 24, "good       price  stock  sell above", DIM, 1);
     for (int g = 0; g < G_COUNT; g++) {
@@ -293,40 +359,32 @@ static void draw_market(const Sim *s, const Cursor *c, int w, int h)
     gfx_text(x + 10, y + bh - 18, "close: B / C / right click", DIM, 1);
 }
 
+/* visible tiles, by diagonal d = x + y (screen rows) and e = x - y (columns) */
+#define FOR_TILES(below) \
+    for (int d = d0; d <= d1 + (below); d++) \
+        for (int e = e0 + ((e0 + d) & 1); e <= e1; e += 2) \
+            for (int x = (d + e) / 2, y = (d - e) / 2, once = x >= 0 && y >= 0 && x < MW && y < MH; once; once = 0)
+
 static void draw_view(const Sim *s, Cursor *cur, int n, int idx, SDL_Rect v, float clock)
 {
     Cursor *c = &cur[idx];
     c->area = (SDL_Rect){ v.x, v.y, v.w, v.h - BAR };
     SDL_RenderSetViewport(ren, &v);
-    int ox = (int)(c->camx * TS) - v.w / 2, oy = (int)(c->camy * TS) - (v.h - BAR) / 2;
-    int x0 = ox / TS - 1, y0 = oy / TS - 1, x1 = (ox + v.w) / TS + 1, y1 = (oy + v.h) / TS + 1;
-    if (x0 < 0) x0 = 0;
-    if (y0 < 0) y0 = 0;
-    if (x1 >= MW) x1 = MW - 1;
-    if (y1 >= MH) y1 = MH - 1;
+    int ox = iso_x(c->camx + 0.5f, c->camy + 0.5f) - v.w / 2;
+    int oy = iso_y(c->camx + 0.5f, c->camy + 0.5f) - (v.h - BAR) / 2;
+    int d0 = (int)floorf((float)oy / HH) - 2, d1 = (oy + v.h - BAR) / HH + 1;
+    int e0 = (int)floorf((float)ox / HW) - 3, e1 = (ox + v.w) / HW + 3;
 
-    for (int y = y0; y <= y1; y++)
-        for (int x = x0; x <= x1; x++) {
-            int px = x * TS - ox, py = y * TS - oy;
-            if (!s->seen[y][x]) {
-                unsigned h = hash(x, y);
-                if (h % 9 == 0)
-                    gfx_glyph(px + (int)(sinf(clock * 0.5f + (float)(h % 9)) * 4), py, TS / 2, TS, '.',
-                              (SDL_Color){ 60, 66, 88, 255 });
-                continue;
-            }
-            draw_tile(s, x, y, px, py, clock);
-            if (!s->claimed[y][x]) gfx_rect(px, py, TS, TS, (SDL_Color){ 6, 8, 20, 105 });
-            else {                                            /* border of your land */
-                SDL_Color e = { 232, 170, 90, 150 };
-                if (x > 0 && !s->claimed[y][x - 1]) gfx_rect(px, py, 2, TS, e);
-                if (x < MW - 1 && !s->claimed[y][x + 1]) gfx_rect(px + TS - 2, py, 2, TS, e);
-                if (y > 0 && !s->claimed[y - 1][x]) gfx_rect(px, py, TS, 2, e);
-                if (y < MH - 1 && !s->claimed[y + 1][x]) gfx_rect(px, py + TS - 2, TS, 2, e);
-            }
-        }
+    FOR_TILES(0) {                                          /* flat things first */
+        int px = iso_x(x, y) - ox, py = iso_y(x, y) - oy;
+        if (s->seen[y][x]) draw_ground(s, x, y, px, py);
+        else if (hash(x, y) % 9 == 0)
+            gfx_glyph(px - 5 + (int)(sinf(clock * 0.5f + (float)(hash(x, y) % 9)) * 4), py, 10, 20, '.',
+                      (SDL_Color){ 60, 66, 88, 255 });
+    }
 
     /* what the building you are about to place would reach */
+    int size = c->sel >= 0 ? sim_size((Kind)c->sel) : 1;
     if (c->sel >= 0 && c->sel != B_ROAD) {
         const Def *d = &DEF[c->sel];
         int r = d->claim ? d->claim : d->reach;
@@ -335,23 +393,46 @@ static void draw_view(const Sim *s, Cursor *cur, int n, int idx, SDL_Rect v, flo
                 if (x < 0 || y < 0 || x >= MW || y >= MH) continue;
                 if ((x - c->x - 1) * (x - c->x - 1) + (y - c->y - 1) * (y - c->y - 1) > r * r) continue;
                 bool hit = d->reach && s->t[y][x] == d->needs;
-                gfx_rect(x * TS - ox, y * TS - oy, TS, TS,
-                         (SDL_Color){ 255, 235, 160, (Uint8)(hit ? 70 : 18) });
+                art_tint(SP_TILE, iso_x(x, y) - ox - HW, iso_y(x, y) - oy, HW * 2, HH * 2,
+                         (SDL_Color){ 255, 235, 160, (Uint8)(hit ? 80 : 22) }, 0);
             }
     }
+    bool ok = c->sel >= 0 && !sim_check(s, (Kind)c->sel, c->x, c->y);
+    if (c->sel >= 0)                                        /* footprint */
+        for (int j = 0; j < size; j++)
+            for (int i = 0; i < size; i++) {
+                SDL_Color g = ok ? GREEN : RED;
+                g.a = 110;
+                art_tint(SP_TILE, iso_x(c->x + i, c->y + j) - ox - HW, iso_y(c->x + i, c->y + j) - oy,
+                         HW * 2, HH * 2, g, 0);
+            }
 
-    for (int y = y0 > 1 ? y0 - 1 : 0; y <= y1 + 1 && y < MH; y++)    /* back to front */
-        for (int x = x0 > 1 ? x0 - 1 : 0; x <= x1; x++) {
-            int i = sim_at(s, x, y);
-            if (i >= 0 && s->b[i].x == x && s->b[i].y == y)
-                draw_building(&s->b[i], x * TS - ox, y * TS - oy, clock);
+    /* standing things, back to front, one diagonal after the other */
+    for (int d = d0; d <= d1 + 10; d++) {
+        for (int e = e0 + ((e0 + d) & 1); e <= e1; e += 2) {
+            int x = (d + e) / 2, y = (d - e) / 2;
+            if (x >= 0 && y >= 0 && x < MW && y < MH && s->seen[y][x] && occ[y][x] < 0)
+                draw_object(s, x, y, iso_x(x, y) - ox, iso_y(x, y) - oy, clock);
         }
-    for (int i = 0; i < MAX_WALK; i++) {                    /* carriers */
-        const Walker *w = &s->w[i];
-        if (!w->used) continue;
-        int px = (int)(w->x * TS) - ox, py = (int)(w->y * TS) - oy - (int)(fabsf(sinf(clock * 11 + i)) * 2);
-        art_tint(SP_FOX, px - 2, py, 24, 20, (SDL_Color){ 255, 255, 255, 255 }, w->next % MW < w->x);
-        art_draw(SP_ICON + w->good, px + 3, py - 12, 14, 14);
+        for (int size = 2; size <= 3; size++) {             /* buildings whose middle is here */
+            int top = d - size + 1;
+            for (int e = e0 - 2 + ((e0 + top) & 1); e <= e1 + 2; e += 2) {
+                int x = (top + e) / 2, y = (top - e) / 2;
+                if (x < 0 || y < 0 || x >= MW || y >= MH) continue;
+                int i = occ[y][x];
+                if (i >= 0 && s->b[i].x == x && s->b[i].y == y && sim_size(s->b[i].kind) == size)
+                    draw_building(&s->b[i], iso_x(x, y) - ox, iso_y(x, y) - oy, clock);
+            }
+        }
+        for (int i = 0; i < MAX_WALK; i++) {                /* carriers */
+            const Walker *w = &s->w[i];
+            if (!w->used || (int)floorf(w->x + w->y + 1.0f) != d) continue;
+            int px = iso_x(w->x + 0.5f, w->y + 0.5f) - ox;
+            int py = iso_y(w->x + 0.5f, w->y + 0.5f) - oy - (int)(fabsf(sinf(clock * 11 + i)) * 2);
+            float right = ((float)(w->next % MW) - w->x) - ((float)(w->next / MW) - w->y);
+            art_tint(SP_FOX, px - 12, py - 17, 24, 20, (SDL_Color){ 255, 255, 255, 255 }, right < 0);
+            art_draw(SP_ICON + w->good, px - 7, py - 30, 14, 14);
+        }
     }
 
     if (night > 0.02f) {                                    /* dusk and lit windows */
@@ -359,32 +440,30 @@ static void draw_view(const Sim *s, Cursor *cur, int n, int idx, SDL_Rect v, flo
         for (int i = 0; i < MAX_B; i++) {
             const Building *b = &s->b[i];
             if (!b->used) continue;
-            gfx_glow(b->x * TS - ox + TS, b->y * TS - oy + TS, b->kind == B_DEN ? 100 : 48,
-                     (SDL_Color){ 255, 175, 80, 255 }, night * 0.55f);
+            float half = sim_size(b->kind) / 2.0f;
+            gfx_glow(iso_x(b->x + half, b->y + half) - ox, iso_y(b->x + half, b->y + half) - oy - 12,
+                     b->kind == B_DEN ? 120 : 62, (SDL_Color){ 255, 175, 80, 255 }, night * 0.55f);
         }
     }
-    fx_draw((float)ox / TS, (float)oy / TS, TS);
+    fx_draw((float)ox, (float)oy, HW, HH);
 
     for (int i = 0; i < n; i++) {                           /* cursors */
         const Cursor *o = &cur[i];
-        int size = o->sel >= 0 && o->sel != B_ROAD ? 2 : 1, px = o->x * TS - ox, py = o->y * TS - oy;
+        int side = o->sel >= 0 ? sim_size((Kind)o->sel) : 1;
+        int px = iso_x(o->x, o->y) - ox, py = iso_y(o->x, o->y) - oy;
         SDL_Color pc = PLAYER[i];
         if (i == idx && o->sel >= 0) {
-            bool ok = !sim_check(s, (Kind)o->sel, o->x, o->y);
-            SDL_Color g = ok ? GREEN : RED;
-            g.a = 80;
-            gfx_rect(px, py, TS * size, TS * size, g);
             SDL_Color ghost = { 255, 255, 255, 170 };
-            if (o->sel == B_ROAD) art_draw_road(road_mask(s, o->x, o->y), px, py, TS, TS, ghost);
-            else art_tint(SP_BUILDING + o->sel, px - 4, py - 16, 48, 56, ghost, 0);
+            if (o->sel == B_ROAD)
+                art_draw_road(road_mask(s, o->x, o->y), px - HW, py, HW * 2, HH * 2, ghost);
+            else {
+                int w, h;
+                art_size(SP_BUILDING + o->sel, &w, &h);
+                art_tint(SP_BUILDING + o->sel, px - w / 2, py + side * HH * 2 - h, w, h, ghost, 0);
+            }
         }
-        int pad = 2 + (int)(sinf(clock * 6) * 1.5f), side = TS * size;
-        for (int k = 0; k < 4; k++) {
-            int cx = k % 2 ? px + side + pad - 8 : px - pad, cy = k / 2 ? py + side + pad - 2 : py - pad;
-            gfx_rect(cx, cy, 8, 2, pc);
-            gfx_rect(k % 2 ? cx + 6 : cx, k / 2 ? cy - 6 : cy, 2, 8, pc);
-        }
-        if (i != idx) { char tag[8]; snprintf(tag, sizeof tag, "P%d", i % 4 + 1); gfx_text(px, py - 22, tag, pc, 1); }
+        rhombus(px, py, side, 2 + (int)(sinf(clock * 6) * 1.5f), pc);
+        if (i != idx) { char tag[8]; snprintf(tag, sizeof tag, "P%d", i % 4 + 1); gfx_text(px - CW, py - 22, tag, pc, 1); }
     }
     draw_bar(s, c, idx, v.w, v.h - BAR);
     if (c->panel) draw_market(s, c, v.w, v.h);
@@ -446,6 +525,11 @@ void view_draw(const Sim *s, Cursor *c, int n, float clock)
     float day = sinf(s->time * 6.2831853f / 150.0f);            /* day and night */
     night = fmaxf(0, fminf(1, (-day - 0.2f) * 1.8f));
     int w = SCREEN_W, h = SCREEN_H - TOP;
+    memset(occ, -1, sizeof occ);
+    for (int i = 0; i < MAX_B; i++)
+        if (s->b[i].used)
+            for (int y = 0; y < sim_size(s->b[i].kind); y++)
+                for (int x = 0; x < sim_size(s->b[i].kind); x++) occ[s->b[i].y + y][s->b[i].x + x] = (short)i;
     if (n == 1) draw_view(s, c, n, 0, (SDL_Rect){ 0, TOP, w, h }, clock);
     else if (n == 2) {
         draw_view(s, c, n, 0, (SDL_Rect){ 0, TOP, w / 2, h }, clock);
@@ -470,7 +554,9 @@ bool view_pick(const Cursor *c, int mx, int my, int *tx, int *ty)
 {
     const SDL_Rect v = c->area;
     if (mx < v.x || my < v.y || mx >= v.x + v.w || my >= v.y + v.h) return false;
-    *tx = (mx - v.x + (int)(c->camx * TS) - v.w / 2) / TS;
-    *ty = (my - v.y + (int)(c->camy * TS) - v.h / 2) / TS;
+    float X = (float)(mx - v.x - v.w / 2 + iso_x(c->camx + 0.5f, c->camy + 0.5f)) / HW;
+    float Y = (float)(my - v.y - v.h / 2 + iso_y(c->camx + 0.5f, c->camy + 0.5f)) / HH;
+    *tx = (int)floorf((X + Y) / 2);
+    *ty = (int)floorf((Y - X) / 2);
     return *tx >= 0 && *ty >= 0 && *tx < MW - 1 && *ty < MH - 1;
 }

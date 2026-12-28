@@ -35,6 +35,11 @@ Without SnowFoxOS (Debian): `sudo ./install.sh`
 
 Game speed (1x to 3x) is in the pause menu.
 
+## View
+
+The valley is drawn isometrically. Up moves the cursor along the grid to the
+upper right, right to the lower right.
+
 ## Roads and market
 
 Road tiles melt into one surface: two roads side by side become a broad street,
@@ -43,7 +48,7 @@ a block of tiles becomes a paved square.
 Every building needs a road to the Great Den or a Store Hollow. Choose *Road*
 and hold the build button while moving to draw it.
 
-Connect a *Market*, switch to look mode, point at it and press build. Set for
+Connect a *Market* (3x3 tiles), switch to look mode, point at it and press build. Set for
 each good how much to keep; the rest is sold automatically.
 
 ## Production chains

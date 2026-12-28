@@ -141,23 +141,29 @@ static void generate(Sim *s)
 }
 
 /* ── buildings ────────────────────────────────────────────── */
+int sim_size(Kind k) { return k == B_MARKET ? 3 : k == B_ROAD ? 1 : 2; }
+
 int sim_at(const Sim *s, int x, int y)
 {
-    for (int i = 0; i < MAX_B; i++)
-        if (s->b[i].used && x >= s->b[i].x && x < s->b[i].x + 2 && y >= s->b[i].y && y < s->b[i].y + 2)
+    for (int i = 0; i < MAX_B; i++) {
+        const Building *b = &s->b[i];
+        if (b->used && x >= b->x && y >= b->y && x < b->x + sim_size(b->kind) && y < b->y + sim_size(b->kind))
             return i;
+    }
     return -1;
 }
 
 static bool is_depot(Kind k) { return k == B_DEN || k == B_STORE; }
 
-/* the road tiles that touch a 2x2 building */
+/* the road tiles that touch a building */
+#define AROUND 12
 static int around(const Building *b, int *out)
 {
-    static const int off[8][2] = { {0,2}, {1,2}, {-1,1}, {2,1}, {-1,0}, {2,0}, {0,-1}, {1,-1} };
-    int n = 0;
-    for (int i = 0; i < 8; i++) {
-        int x = b->x + off[i][0], y = b->y + off[i][1];
+    int n = 0, size = sim_size(b->kind);
+    for (int i = 0; i < size * 4; i++) {
+        int side = i / size, k = i % size;
+        int x = b->x + (side == 0 ? k : side == 1 ? k : side == 2 ? -1 : size);
+        int y = b->y + (side == 0 ? size : side == 1 ? -1 : k);
         if (x >= 0 && y >= 0 && x < MW && y < MH) out[n++] = y * MW + x;
     }
     return n;
@@ -169,7 +175,7 @@ static const int STEP[4][2] = { {0,-1}, {1,0}, {0,1}, {-1,0} };
 static void network(Sim *s)
 {
     static int queue[MW * MH];
-    int head = 0, tail = 0, near[8];
+    int head = 0, tail = 0, near[AROUND];
     for (int y = 0; y < MH; y++)
         for (int x = 0; x < MW; x++) s->dist[y][x] = -1;
     for (int i = 0; i < MAX_B; i++) {
@@ -261,9 +267,10 @@ const char *sim_check(const Sim *s, Kind k, int x, int y)
         if (s->stock[G_WOOD] < ROAD_COST) return "not enough wood";
         return NULL;
     }
-    if (x < 0 || y < 0 || x + 1 >= MW || y + 1 >= MH) return "edge of the world";
-    for (int j = 0; j < 2; j++)
-        for (int i = 0; i < 2; i++) {
+    int size = sim_size(k);
+    if (x < 0 || y < 0 || x + size > MW || y + size > MH) return "edge of the world";
+    for (int j = 0; j < size; j++)
+        for (int i = 0; i < size; i++) {
             int t = s->t[y + j][x + i];
             if (!s->claimed[y + j][x + i]) return "outside your land";
             if (t == T_MOUNTAIN || t == T_PEAK || t == T_CRYSTAL) return "too steep";
@@ -282,8 +289,8 @@ static Building *place(Sim *s, Kind k, int x, int y)
     for (int i = 0; i < MAX_B; i++)
         if (!s->b[i].used) {
             s->b[i] = (Building){ .used = true, .kind = k, .x = x, .y = y, .door = -1 };
-            for (int j = 0; j < 2; j++)                 /* clear the ground */
-                for (int n = 0; n < 2; n++) s->t[y + j][x + n] = T_GRASS;
+            for (int j = 0; j < sim_size(k); j++)       /* clear the ground */
+                for (int n = 0; n < sim_size(k); n++) s->t[y + j][x + n] = T_GRASS;
             if (k == B_BURROW) s->b[i].residents = 2;
             reclaim(s);
             return &s->b[i];
@@ -614,7 +621,7 @@ bool sim_save(const Sim *s, const char *path)
     snprintf(tmp, sizeof tmp, "%s.tmp", path);
     FILE *f = fopen(tmp, "w");
     if (!f) return false;
-    fprintf(f, "HOLLOW2 %u %f %f %d %d\n", s->seed, s->shinies, s->time, s->goal, s->earned);
+    fprintf(f, "HOLLOW3 %u %f %f %d %d\n", s->seed, s->shinies, s->time, s->goal, s->earned);
     for (int i = 0; i < G_COUNT; i++) fprintf(f, "%d ", s->keep[i]);
     fputc('\n', f);
     for (int i = 0; i < G_COUNT; i++) fprintf(f, "%f ", s->stock[i]);
@@ -631,6 +638,26 @@ bool sim_save(const Sim *s, const char *path)
     return ok && rename(tmp, path) == 0;
 }
 
+static bool market_fits(const Sim *s, int x, int y)
+{
+    if (x < 0 || y < 0 || x + 3 > MW || y + 3 > MH) return false;
+    for (int j = 0; j < 3; j++)
+        for (int i = 0; i < 3; i++)
+            if (s->road[y + j][x + i] || s->t[y + j][x + i] >= T_MOUNTAIN || sim_at(s, x + i, y + j) >= 0)
+                return false;
+    return true;
+}
+/* the closest free 3x3 spot to where the market stood */
+static bool settle_market(Sim *s, int x, int y)
+{
+    for (int r = 0; r <= 8; r++)
+        for (int j = -r; j <= r; j++)
+            for (int i = -r; i <= r; i++)
+                if ((abs(i) > abs(j) ? abs(i) : abs(j)) == r && market_fits(s, x + i, y + j))
+                    return place(s, B_MARKET, x + i, y + j) != NULL;
+    return false;
+}
+
 bool sim_load(Sim *s, const char *path)
 {
     FILE *f = fopen(path, "r");
@@ -639,9 +666,9 @@ bool sim_load(Sim *s, const char *path)
     float shin, time;
     int goal, earned = 0, version, keep[G_COUNT];
     if (fscanf(f, "HOLLOW%d %u %f %f %d", &version, &seed, &shin, &time, &goal) != 5 ||
-        version < 1 || version > 2) { fclose(f); return false; }
+        version < 1 || version > 3) { fclose(f); return false; }
     for (int i = 0; i < G_COUNT; i++) keep[i] = KEEP_OFF;
-    if (version == 2) {
+    if (version >= 2) {
         if (fscanf(f, "%d", &earned) != 1) { fclose(f); return false; }
         for (int i = 0; i < G_COUNT; i++)
             if (fscanf(f, "%d", &keep[i]) != 1) { fclose(f); return false; }
@@ -651,13 +678,24 @@ bool sim_load(Sim *s, const char *path)
     memset(s->road, 0, sizeof s->road);
     for (int i = 0; i < G_COUNT; i++)
         if (fscanf(f, "%f", &s->stock[i]) != 1) { fclose(f); return false; }
-    int k, x, y, tier, res;
+    int k, x, y, tier, res, markets = 0, mx[MAX_B], my[MAX_B];
     while (fscanf(f, "%d %d %d %d %d", &k, &x, &y, &tier, &res) == 5) {
         if (k == -1 && x >= 0 && y >= 0 && x < MW && y < MH) { lay(s, x, y); circle(s->seen, x, y, 3); continue; }
-        if (k < 0 || k >= B_ROAD || x < 0 || y < 0 || x >= MW - 1 || y >= MH - 1 || tier < 0 || tier > 2) continue;
+        if (k < 0 || k >= B_ROAD || x < 0 || y < 0 || x > MW - sim_size((Kind)k) + (version < 3) ||
+            y > MH - sim_size((Kind)k) + (version < 3) || tier < 0 || tier > 2) continue;
+        if (k == B_MARKET) {
+            if (markets < MAX_B) { mx[markets] = x; my[markets] = y; markets++; }
+            continue;
+        }
         Building *b = place(s, (Kind)k, x, y);
         if (b) { b->tier = tier; b->residents = res < 0 ? 0 : res > 10 ? 10 : res; }
     }
+    for (int i = 0; i < markets; i++)
+        if (!settle_market(s, mx[i], my[i])) {          /* no room any more: refund */
+            s->stock[G_WOOD] += DEF[B_MARKET].wood;
+            s->stock[G_STONE] += DEF[B_MARKET].stone;
+            shin += DEF[B_MARKET].shinies;
+        }
     fclose(f);
     s->shinies = shin;
     s->time = time;

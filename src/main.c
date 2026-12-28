@@ -238,7 +238,7 @@ static void player_turn(int i, float dt, const Mouse *mouse)
         market_turn(c, &a);
         return;
     }
-    int size = c->sel == B_ROAD ? 1 : 2;
+    int size = c->sel >= 0 ? sim_size((Kind)c->sel) : 1;
     c->x = SDL_clamp(c->x + a.dx, 0, MW - size);
     c->y = SDL_clamp(c->y + a.dy, 0, MH - size);
     if (i == 0 && mouse->moved) {
@@ -295,15 +295,12 @@ static void player_turn(int i, float dt, const Mouse *mouse)
         } else
             note(c, "nothing to remove here");
     }
-    /* the camera follows once the cursor leaves the middle */
-    float mx = (n_players == 1 ? 22.0f : 8.0f), my = (n_players <= 2 ? 11.0f : 4.0f);
-    float tx = c->camx, ty = c->camy;
-    if (c->x - tx > mx) tx = c->x - mx;
-    if (tx - c->x > mx) tx = c->x + mx;
-    if (c->y - ty > my) ty = c->y - my;
-    if (ty - c->y > my) ty = c->y + my;
-    c->camx += (tx - c->camx) * fminf(1, dt * 10);
-    c->camy += (ty - c->camy) * fminf(1, dt * 10);
+    /* the camera follows once the cursor leaves the middle (isometric pixels) */
+    float mx = (n_players == 1 ? 440.0f : 180.0f), my = (n_players <= 2 ? 200.0f : 80.0f);
+    float sx = (c->x - c->camx - (c->y - c->camy)) * 20, sy = (c->x - c->camx + c->y - c->camy) * 10;
+    float ex = sx > mx ? sx - mx : sx < -mx ? sx + mx : 0, ey = sy > my ? sy - my : sy < -my ? sy + my : 0;
+    c->camx += (ex / 20 + ey / 10) / 2 * fminf(1, dt * 10);
+    c->camy += (ey / 10 - ex / 20) / 2 * fminf(1, dt * 10);
 }
 
 static void play(float dt, const Mouse *mouse)
@@ -388,6 +385,7 @@ static void draw_help(void)
         "A full burrow near a Howling Rock, with blankets, becomes SETTLERS.",
         "Settlers with remedy, juice and lanterns become ELDERS.",
         "",
+        "Up moves along the grid to the upper right, right to the lower right.",
         "              Controller      Keyboard 1     Keyboard 2     Mouse (P1)",
         "Cursor        stick / d-pad   W A S D        arrows         move",
         "Build         A (hold: road)  Space          R-Ctrl         left",
@@ -399,7 +397,7 @@ static void draw_help(void)
     draw_snow();
     gfx_center(60, "HOW TO PLAY", ICE, 3);
     for (int i = 0; i < (int)(sizeof line / sizeof *line); i++)
-        gfx_text(200, 130 + i * 28, line[i], strstr(line[i], "Keyboard 1") ? GOLD : WHITE, 1);
+        gfx_text(200, 122 + i * 27, line[i], strstr(line[i], "Keyboard 1") ? GOLD : WHITE, 1);
     gfx_center(670, "press any button", DIM, 1);
 }
 
@@ -618,6 +616,23 @@ static int selftest(void)
     if (!sim_save(&sim, tmp) || !sim_load(&copy, tmp) || copy.residents != 6 ||
         (int)copy.stock[G_WOOD] != 71 || sim_at(&copy, sim.start_x + 3, sim.start_y) < 0 ||
         !copy.road[sim.start_y + 2][sim.start_x]) { puts("save/load broken"); bad++; }
+    FILE *old = fopen(tmp, "w");                 /* 0.3 save: 2x2 market beside a burrow */
+    if (old) {
+        sim_new(&sim, 42);
+        int x = sim.start_x, y = sim.start_y;
+        fprintf(old, "HOLLOW2 42 100 0 0 0\n-1 -1 -1 -1 -1 -1 -1 -1 -1\n50 0 0 0 0 0 0 0 0\n"
+                     "0 %d %d 0 0\n15 %d %d 0 0\n1 %d %d 0 3\n", x, y, x - 3, y, x - 3, y + 2);
+        fclose(old);
+        int markets = 0, clash = 0;
+        if (!sim_load(&copy, tmp)) { puts("old save does not load"); bad++; }
+        for (int i = 0; i < MAX_B; i++)
+            if (copy.b[i].used && copy.b[i].kind == B_MARKET) {
+                markets++;
+                for (int n = 0; n < 9; n++)
+                    clash += sim_at(&copy, copy.b[i].x + n % 3, copy.b[i].y + n / 3) != i;
+            }
+        if (markets != 1 || clash) { puts("old market not moved properly"); bad++; }
+    }
     remove(tmp);
     printf("selftest: %d problems\n", bad);
     return bad != 0;

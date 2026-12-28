@@ -9,5 +9,5 @@ void fx_update(float dt);
 void fx_spawn(float x, float y, float vx, float vy, float gravity, float life, char ch, SDL_Color c);
 void fx_burst(float x, float y, int n, float speed, const char *chars, SDL_Color c);
 void fx_text(float x, float y, const char *s, SDL_Color c);
-void fx_draw(float ox, float oy, int tile);
+void fx_draw(float ox, float oy, int hw, int hh);
 #endif

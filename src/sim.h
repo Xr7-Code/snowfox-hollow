@@ -38,7 +38,7 @@ extern const char *const GOOD_NAME[G_COUNT];
 typedef struct {
     bool used;
     Kind kind;
-    int x, y;                /* top left of the 2x2 footprint */
+    int x, y;                /* first tile of the footprint */
     int tier, residents;     /* burrows only */
     float timer, mood;
     float eff;               /* 0..1, for the info line */
@@ -76,6 +76,7 @@ void sim_step(Sim *s, float dt);
 const char *sim_check(const Sim *s, Kind k, int x, int y);
 bool sim_build(Sim *s, Kind k, int x, int y);
 bool sim_demolish(Sim *s, int x, int y);
+int sim_size(Kind k);                          /* footprint side in tiles */
 int sim_at(const Sim *s, int x, int y);        /* building index or -1 */
 int sim_yield_tiles(const Sim *s, Kind k, int x, int y);
 int sim_cap(const Sim *s);

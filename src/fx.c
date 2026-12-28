@@ -6,8 +6,8 @@
 
 #define PARTS 900
 #define TEXTS 16
-typedef struct { float x, y, vx, vy, g, life, max; char ch; SDL_Color c; } Part;
-typedef struct { float x, y, life; char s[24]; SDL_Color c; } Text;
+typedef struct { float ax, ay, x, y, vx, vy, g, life, max; char ch; SDL_Color c; } Part;
+typedef struct { float x, y, rise, life; char s[24]; SDL_Color c; } Text;
 static Part part[PARTS];
 static Text text[TEXTS];
 static int next_part, next_text;
@@ -16,7 +16,7 @@ void fx_clear(void) { memset(part, 0, sizeof part); memset(text, 0, sizeof text)
 
 void fx_spawn(float x, float y, float vx, float vy, float g, float life, char ch, SDL_Color c)
 {
-    part[next_part] = (Part){ x, y, vx, vy, g, life, life, ch, c };
+    part[next_part] = (Part){ x, y, 0, 0, vx, vy, g, life, life, ch, c };
     next_part = (next_part + 1) % PARTS;
 }
 
@@ -35,7 +35,7 @@ void fx_text(float x, float y, const char *s, SDL_Color c)
 {
     Text *t = &text[next_text];
     next_text = (next_text + 1) % TEXTS;
-    t->x = x; t->y = y; t->life = 1.3f; t->c = c;
+    t->x = x; t->y = y; t->rise = 0; t->life = 1.3f; t->c = c;
     SDL_strlcpy(t->s, s, sizeof t->s);
 }
 
@@ -51,25 +51,26 @@ void fx_update(float dt)
         p->y += p->vy * dt;
     }
     for (int i = 0; i < TEXTS; i++)
-        if (text[i].life > 0) { text[i].life -= dt; text[i].y -= dt * 1.2f; }
+        if (text[i].life > 0) { text[i].life -= dt; text[i].rise += dt * 1.2f; }
 }
 
-void fx_draw(float ox, float oy, int tile)
+/* (ox, oy): camera in screen pixels; hw, hh: half a tile diamond */
+void fx_draw(float ox, float oy, int hw, int hh)
 {
     for (int i = 0; i < PARTS; i++) {
         Part *p = &part[i];
         if (p->life <= 0) continue;
         SDL_Color c = p->c;
         c.a = (Uint8)(c.a * fminf(1, p->life / p->max * 1.6f));
-        int w = tile / 2;
-        gfx_glyph((int)((p->x - ox) * tile) - w / 2, (int)((p->y - oy) * tile) - tile / 2, w, tile, p->ch, c);
+        int x = (int)((p->ax - p->ay) * hw - ox + p->x * hw), y = (int)((p->ax + p->ay) * hh - oy + p->y * hw);
+        gfx_glyph(x - hw / 2, y - hw / 2, hw, hw, p->ch, c);
     }
     for (int i = 0; i < TEXTS; i++) {
         Text *t = &text[i];
         if (t->life <= 0) continue;
         SDL_Color c = t->c;
         c.a = (Uint8)(255 * fminf(1, t->life * 2));
-        int x = (int)((t->x - ox) * tile) - (int)strlen(t->s) * CW / 2;
-        gfx_text(x, (int)((t->y - oy) * tile) - CH, t->s, c, 1);
+        int x = (int)((t->x - t->y) * hw - ox) - (int)strlen(t->s) * CW / 2;
+        gfx_text(x, (int)((t->x + t->y) * hh - oy - t->rise * hw) - CH, t->s, c, 1);
     }
 }
